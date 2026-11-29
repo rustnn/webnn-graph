@@ -26,9 +26,16 @@ same requested reference.
 
 ## Loading and ownership
 
-SafeTensors and raw `.weights` files are read into memory while references are resolved. Every selected tensor
-range is then copied into the owned `InlineBytes` representation used by `GraphJson` consumers. The format does
-not provide decode-time weight streaming.
+Resolution reads the SafeTensors header, or the manifest, and then one referenced tensor at a time: each tensor
+range is read from the file into its own buffer, converted where the declaration needs it (BF16 to float32), and
+stored as the owned `InlineBytes` payload used by `GraphJson` consumers. The whole archive is never held in
+memory, so the peak is the resolved graph plus one tensor. A buffer that cannot be allocated fails with
+`ReadFile` and an out-of-memory error instead of aborting.
+
+`resolve_external_weights_with_consumer` passes each tensor to a caller's sink before it is stored, and stores
+what the sink returns. A consumer that copies the bytes elsewhere, such as into a backend's own weight file,
+can return an empty vector and keep only one tensor in memory at a time; the graph is then metadata for that
+consumer, not a standalone resolved graph. The format does not provide decode-time weight streaming.
 
 Callers must keep a sidecar immutable while it is being resolved. Producers should complete a temporary file
 and rename it into place rather than modifying an installed archive.

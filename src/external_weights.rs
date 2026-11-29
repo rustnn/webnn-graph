@@ -165,6 +165,17 @@ fn st_shape_matches_const(st_shape: &[usize], const_shape: &[u32]) -> bool {
         .all(|(&s, &c)| s as u32 == c)
 }
 
+/// A zero-filled buffer of `len` bytes, or `ErrorKind::OutOfMemory` when it cannot be
+/// allocated, the error `fs::read` reports for a file too large to buffer.
+fn zeroed_buffer(len: usize) -> std::io::Result<Vec<u8>> {
+    let mut buffer = Vec::new();
+    buffer
+        .try_reserve_exact(len)
+        .map_err(|_| std::io::Error::from(std::io::ErrorKind::OutOfMemory))?;
+    buffer.resize(len, 0);
+    Ok(buffer)
+}
+
 /// Convert little-endian BF16 payload to little-endian F32 (WebNN float32 constants).
 fn bf16_bytes_to_f32_le_bytes(data: &[u8]) -> Result<Vec<u8>, WeightResolveError> {
     if !data.len().is_multiple_of(2) {
@@ -301,11 +312,11 @@ fn inline_weights_from_safetensors(
         };
 
         use std::io::{Read, Seek, SeekFrom};
-        let mut payload = vec![0; info.data_offsets.1 - info.data_offsets.0];
         let io = |source| WeightResolveError::ReadFile {
             path: safetensors_path.to_path_buf(),
             source,
         };
+        let mut payload = zeroed_buffer(info.data_offsets.1 - info.data_offsets.0).map_err(io)?;
         archive
             .seek(SeekFrom::Start(
                 archive_bytes.len() as u64 + info.data_offsets.0 as u64,
@@ -516,7 +527,7 @@ fn inline_weights_from_manifest(
                 weights_path.display()
             )));
         }
-        let mut bytes = vec![0; len];
+        let mut bytes = zeroed_buffer(len).map_err(io)?;
         weights
             .seek(SeekFrom::Start(entry.byte_offset))
             .map_err(io)?;
@@ -582,6 +593,9 @@ fn path_looks_like_safetensors(path: &Path) -> bool {
     })
 }
 
+type WeightConsumer<'a> =
+    dyn FnMut(&str, &crate::ast::ConstDecl, Vec<u8>) -> Result<Vec<u8>, WeightResolveError> + 'a;
+
 /// If `graph_json` contains any `ConstInit::Weights` references, load tensors from disk next to
 /// `graph_path` and replace them with [`ConstInit::InlineBytes`].
 ///
@@ -606,9 +620,6 @@ fn path_looks_like_safetensors(path: &Path) -> bool {
 ///
 /// Incomplete SafeTensors resolution returns [`WeightResolveError::Safetensors`]; manifest errors use
 /// [`WeightResolveError::Manifest`] / [`WeightResolveError::ManifestJson`].
-type WeightConsumer<'a> =
-    dyn FnMut(&str, &crate::ast::ConstDecl, Vec<u8>) -> Result<Vec<u8>, WeightResolveError> + 'a;
-
 pub fn resolve_external_weights(
     graph_json: &mut GraphJson,
     graph_path: &Path,
@@ -1529,18 +1540,25 @@ mod tests {
         )
         .unwrap();
         let mut graph = external_graph(vec![("w", AstDataType::Int8, vec![2], "w")]);
+        let mut calls = Vec::new();
         resolve_external_weights_with_consumer(
             &mut graph,
             &path,
             None,
             None,
             &mut |name, _, bytes| {
-                assert_eq!(name, "w");
-                assert_eq!(bytes, vec![0x80, 0x7f]);
+                calls.push((name.to_string(), bytes.clone()));
                 Ok(bytes)
             },
         )
         .unwrap();
+        assert_eq!(calls, [("w".to_string(), vec![0x80, 0x7f])]);
+        assert_eq!(
+            graph.consts["w"].init,
+            ConstInit::InlineBytes {
+                bytes: vec![0x80, 0x7f]
+            }
+        );
         fs::write(
             &manifest,
             r#"{"tensors":{"w":{"byteOffset":18446744073709551615,"byteLength":2}}}"#,
@@ -1555,5 +1573,91 @@ mod tests {
             &mut |_, _, _| panic!("invalid span reached sink")
         )
         .is_err());
+    }
+
+    /// Resolves `original` with and without a sink and checks that the sink is called once per
+    /// constant with the bytes the plain resolution inlines.
+    fn assert_sink_receives_inline_bytes(original: &GraphJson, path: &Path) {
+        let mut inline = original.clone();
+        resolve_external_weights(&mut inline, path, None, None).unwrap();
+        let mut graph = original.clone();
+        let mut calls = Vec::new();
+        resolve_external_weights_with_consumer(
+            &mut graph,
+            path,
+            None,
+            None,
+            &mut |name, _, bytes| {
+                calls.push((name.to_string(), bytes.clone()));
+                Ok(bytes)
+            },
+        )
+        .unwrap();
+        calls.sort();
+        let mut expected = inline
+            .consts
+            .iter()
+            .map(|(name, decl)| {
+                let ConstInit::InlineBytes { bytes } = &decl.init else {
+                    panic!("`{name}` was not inlined")
+                };
+                (name.clone(), bytes.clone())
+            })
+            .collect::<Vec<_>>();
+        expected.sort();
+        assert_eq!(calls, expected);
+        assert_eq!(
+            serde_json::to_value(graph).unwrap(),
+            serde_json::to_value(inline).unwrap()
+        );
+    }
+
+    #[test]
+    fn consuming_sink_receives_packed_4bit_storage() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("model.webnn");
+        write_test_archive(
+            &path.with_extension("safetensors"),
+            vec![
+                ("even".into(), Dtype::U8, vec![2], vec![0x21, 0x43]),
+                ("odd".into(), Dtype::U8, vec![2], vec![0x65, 0x07]),
+            ],
+            Some(PACKED_4BIT_METADATA_VERSION),
+        );
+        let original = external_graph(vec![
+            ("even", AstDataType::Int4, vec![4], "even"),
+            ("odd", AstDataType::Uint4, vec![3], "odd"),
+        ]);
+        assert_sink_receives_inline_bytes(&original, &path);
+    }
+
+    #[test]
+    fn consuming_sink_receives_bf16_converted_to_float32() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("model.webnn");
+        // 1.0 and -2.5 as BF16.
+        write_safetensors_bf16(
+            &path.with_extension("safetensors"),
+            "w",
+            vec![2],
+            &[0x80, 0x3f, 0x20, 0xc0],
+        );
+        let original = external_graph(vec![("w", AstDataType::Float32, vec![2], "w")]);
+        assert_sink_receives_inline_bytes(&original, &path);
+        let mut graph = original;
+        resolve_external_weights_with_consumer(
+            &mut graph,
+            &path,
+            None,
+            None,
+            &mut |_, _, bytes| {
+                assert_eq!(
+                    bytes,
+                    [1.0f32.to_le_bytes(), (-2.5f32).to_le_bytes()].concat()
+                );
+                Ok(bytes)
+            },
+        )
+        .unwrap();
     }
 }
