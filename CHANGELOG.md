@@ -7,6 +7,8 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 ## [Unreleased]
 
 ### Changed
+- The hosted and emitted HTML visualizers now parse and validate loaded `.webnn` files with the Rust parser
+  compiled to WebAssembly. Invalid files display a diagnostic and leave the current graph visible.
 - **Breaking** — Replace `ast::GraphJson` and `new_graph_json()` with `ast::Graph` and `Graph::new()`. Remove `format` from Rust struct literals. AST JSON dumps now omit this field. Serde still reads older dumps, but readers that require the marker reject new ones. Validation and serialization report `UnsupportedVersion` for unsupported graph versions.
 - Graph file commands and visualizer uploads require `.webnn`. The former `parse` and `serialize` commands are now source-only developer tools. Use `cargo run --example graph_json -- import old.json > model.webnn` to migrate, or `cargo run --example graph_json -- dump model.webnn` to inspect the AST. AST Serde remains available.
 - `clap` is optional, behind a new default `cli` feature that also gates the `webnn-graph` binary;

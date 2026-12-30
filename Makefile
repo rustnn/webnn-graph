@@ -1,4 +1,4 @@
-.PHONY: all build test fmt clean run check lint help validate emit-js emit-html coverage minimal
+.PHONY: all build test fmt clean run check lint help validate emit-js emit-html visualizer coverage minimal
 
 CARGO_FLAGS ?=
 
@@ -60,6 +60,10 @@ emit-html:
 	@echo "Visualizer generated: /tmp/webnn_viz.html"
 	@echo "Open it with: open /tmp/webnn_viz.html"
 
+# Rebuild the embedded browser parser and hosted page
+visualizer:
+	python3 visualizer/build.py
+
 # Run tests with coverage (requires cargo-tarpaulin)
 coverage:
 	@if command -v cargo-tarpaulin >/dev/null 2>&1; then \
@@ -93,6 +97,7 @@ help:
 	@echo "  make validate      - Validate example graph"
 	@echo "  make emit-js       - Emit JavaScript for example"
 	@echo "  make emit-html     - Generate HTML visualizer for example"
+	@echo "  make visualizer    - Rebuild browser parser and hosted visualizer"
 	@echo "  make coverage      - Generate test coverage report"
 	@echo "  make dev-deps      - Install development dependencies"
 	@echo "  make help          - Show this help message"

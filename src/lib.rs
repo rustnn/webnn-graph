@@ -7,6 +7,8 @@ pub use external_weights::{
     PACKED_4BIT_METADATA_KEY, PACKED_4BIT_METADATA_VERSION,
 };
 
+// Bootstrap the parser bundle without embedding the visualizer in itself.
+#[cfg(not(webnn_visualizer_build))]
 pub mod emit_html;
 pub mod emit_js;
 pub mod parser;
