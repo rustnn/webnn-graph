@@ -13,7 +13,6 @@ A model consists of a graph and, when constants are external, a weight sidecar:
 
 - `.webnn` is the compact, human-readable graph representation.
 - `.safetensors` is a self-describing external-weight archive.
-- `.weights` plus `.manifest.json` is the raw binary alternative used by the weight utilities.
 
 The canonical contracts are documented in:
 
@@ -39,14 +38,11 @@ Graph input and output paths must end in `.webnn`. Run `webnn-graph <command> --
 
 | Command | Purpose |
 | --- | --- |
-| `validate` | Validate a graph and, optionally, a raw-weight manifest. |
-| `emit-js` | Emit WebNN builder JavaScript and the raw `.weights` loader. |
+| `validate` | Validate graph structure. Add `--weights file.safetensors` to check external tensors. |
+| `emit-js` | Emit WebNN builder JavaScript and a SafeTensors loader. |
 | `emit-html` | Emit a standalone interactive graph visualizer. |
-| `pack-weights` | Pack tensor files into a `WGWT` `.weights` archive. |
-| `unpack-weights` | Extract tensors from a `WGWT` `.weights` archive. |
-| `create-manifest` | Create a raw-weight manifest from tensor files. |
-| `extract-weights` | Move inline graph constants into a raw-weight archive. |
-| `inline-weights` | Copy raw external weights into a `.webnn` graph. |
+| `extract-weights` | Move `@bytes` into SafeTensors. Scalars stay inline. |
+| `inline-weights` | Copy SafeTensors payloads into a `.webnn` graph. |
 
 Examples:
 
@@ -58,7 +54,7 @@ cargo run -- emit-js examples/resnet_head.webnn > /tmp/build_graph.js
 cargo run -- emit-html examples/resnet_head.webnn > /tmp/graph.html
 ```
 
-See [examples/README.md](examples/README.md) for the raw-weight workflow.
+See [examples/README.md](examples/README.md) for the SafeTensors workflow.
 
 ## Importing ONNX models
 
@@ -109,7 +105,7 @@ The repository keeps prose lines at or below 120 characters.
 ### Consuming local external weights
 
 `external_weights::resolve_external_weights_with_consumer` resolves validated
-SafeTensors or manifest-backed payloads one at a time and transfers ownership to
+SafeTensors payloads one at a time and transfers ownership to
 a caller-provided sink. Replacement bytes become the inline AST payload. An empty
 replacement is only valid when the caller retains equivalent external storage;
 the resulting AST is then metadata for that consumer, not a standalone graph.

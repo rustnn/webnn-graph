@@ -67,93 +67,9 @@ fn normalize_options_for_js(value: &mut serde_json::Value) {
     }
 }
 
-/// Emit the WeightsFile helper class for loading weights
+/// Emit the standalone SafeTensors reader used by the JavaScript builder.
 pub fn emit_weights_loader_js() -> &'static str {
-    r#"/**
- * Helper class for loading and managing WebNN graph weights
- */
-export class WeightsFile {
-  constructor(buffer, manifest) {
-    this.buffer = buffer;
-    this.manifest = manifest;
-  }
-
-  /**
-   * Load weights from URL paths
-   * @param {string} weightsPath - Path to .weights binary file
-   * @param {string} manifestPath - Path to .manifest.json file
-   * @returns {Promise<WeightsFile>}
-   */
-  static async load(weightsPath, manifestPath) {
-    const [weightsResponse, manifestResponse] = await Promise.all([
-      fetch(weightsPath),
-      fetch(manifestPath)
-    ]);
-
-    if (!weightsResponse.ok) {
-      throw new Error(`Failed to load weights: ${weightsResponse.statusText}`);
-    }
-    if (!manifestResponse.ok) {
-      throw new Error(`Failed to load manifest: ${manifestResponse.statusText}`);
-    }
-
-    const buffer = await weightsResponse.arrayBuffer();
-    const manifest = await manifestResponse.json();
-
-    // Validate manifest format
-    if (manifest.format !== 'wg-weights-manifest') {
-      throw new Error(`Invalid manifest format: ${manifest.format}`);
-    }
-    if (manifest.version !== 1) {
-      throw new Error(`Unsupported manifest version: ${manifest.version}`);
-    }
-
-    // Validate weights file header
-    const view = new DataView(buffer);
-    const magic = new TextDecoder().decode(new Uint8Array(buffer, 0, 4));
-    if (magic !== 'WGWT') {
-      throw new Error(`Invalid weights file magic: ${magic}`);
-    }
-    const version = view.getUint32(4, true); // little-endian
-    if (version !== 1) {
-      throw new Error(`Unsupported weights file version: ${version}`);
-    }
-
-    return new WeightsFile(buffer, manifest);
-  }
-
-  /**
-   * Get a slice descriptor for a named tensor
-   * @param {string} name - Tensor name
-   * @returns {Object} Tensor metadata with byteOffset and byteLength
-   */
-  getSlice(name) {
-    const tensor = this.manifest.tensors[name];
-    if (!tensor) {
-      throw new Error(`Tensor not found in manifest: ${name}`);
-    }
-    return tensor;
-  }
-
-  /**
-   * Get the raw data for a named tensor
-   * @param {string} name - Tensor name
-   * @returns {ArrayBuffer} Tensor data
-   */
-  getData(name) {
-    const tensor = this.getSlice(name);
-    return this.buffer.slice(tensor.byteOffset, tensor.byteOffset + tensor.byteLength);
-  }
-
-  /**
-   * List all available tensor names
-   * @returns {string[]}
-   */
-  getTensorNames() {
-    return Object.keys(this.manifest.tensors);
-  }
-}
-"#
+    include_str!("weights_loader.js")
 }
 
 pub fn emit_builder_js(g: &GraphJson) -> String {
@@ -184,7 +100,7 @@ pub fn emit_builder_js(g: &GraphJson) -> String {
             crate::ast::ConstInit::Weights { r#ref } => {
                 let shape = format!("{:?}", c.shape);
                 s.push_str(&format!(
-"  {{\n    const sl = weights.getSlice({r:?});\n    const buf = weights.buffer.slice(sl.byteOffset, sl.byteOffset + sl.byteLength);\n    env.set({name:?}, builder.constant({{ dataType: {dt:?}, shape: {shape} }}, buf));\n  }}\n",
+                    "  {{\n    const desc = {{ dataType: {dt:?}, shape: {shape} }};\n    env.set({name:?}, builder.constant(desc, weights.getData({r:?}, desc)));\n  }}\n",
                     r = r#ref,
                     name = name,
                     dt = dt_to_js(&c.data_type),
@@ -250,17 +166,15 @@ pub fn emit_builder_js(g: &GraphJson) -> String {
             .join(", ");
         let mut opts_val = serde_json::Value::Object(n.options.clone());
         normalize_options_for_js(&mut opts_val);
-        let cast_type = if n.op == "cast" {
-            opts_val
-                .as_object_mut()
-                .and_then(|options| options.remove("to"))
-        } else {
-            None
+        // WebNN takes these arguments positionally, before the options object.
+        let positional = match n.op.as_str() {
+            "cast" => opts_val.as_object_mut().and_then(|o| o.remove("to")),
+            "softmax" => opts_val.as_object_mut().and_then(|o| o.remove("axis")),
+            _ => None,
         };
         let opts = opts_val.to_string();
-        let call = if let Some(dtype) = cast_type {
-            // WebNN takes the destination dtype positionally, not in options.
-            format!("builder[\"cast\"]({ins}, {dtype}, {opts})")
+        let call = if let Some(arg) = positional {
+            format!("builder[{op:?}]({ins}, {arg}, {opts})", op = n.op)
         } else if ins.is_empty() {
             format!("builder[{op:?}]({opts})", op = n.op, opts = opts)
         } else {
@@ -379,8 +293,7 @@ mod tests {
         g.outputs.insert("result".to_string(), "result".to_string());
 
         let js = emit_builder_js(&g);
-        assert!(js.contains("weights.getSlice(\"W\")"));
-        assert!(js.contains("weights.buffer.slice"));
+        assert!(js.contains("weights.getData(\"W\", desc)"));
         assert!(js.contains("builder.constant"));
         assert!(js.contains("dataType: \"float32\""));
         assert!(js.contains("shape: [10, 5]"));
@@ -439,7 +352,7 @@ mod tests {
     }
 
     #[test]
-    fn test_emit_with_options() {
+    fn test_softmax_axis_precedes_options() {
         let mut g = new_graph_json();
         g.inputs.insert(
             "x".to_string(),
@@ -462,8 +375,7 @@ mod tests {
         g.outputs.insert("result".to_string(), "result".to_string());
 
         let js = emit_builder_js(&g);
-        assert!(js.contains("builder[\"softmax\"]"));
-        assert!(js.contains("\"axis\":1"));
+        assert!(js.contains(r#"builder["softmax"](env.get("x"), 1, {})"#));
     }
 
     #[test]

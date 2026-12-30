@@ -64,12 +64,8 @@ fn weight_commands_write_webnn_and_check_paths_before_extraction() {
                 "extract-weights",
                 "--input",
                 "in.webnn",
-                "--output-dir",
-                "tensors",
-                "--manifest",
-                "m.json",
                 "--weights",
-                "w.weights",
+                "w.safetensors",
                 "--output-graph",
                 path,
             ],
@@ -79,10 +75,48 @@ fn weight_commands_write_webnn_and_check_paths_before_extraction() {
     extract("old.json", false);
     fs::create_dir(dir.join("directory.webnn")).unwrap();
     extract("directory.webnn", false);
-    for name in ["tensors", "old.json", "w.weights", "m.json"] {
+    for name in ["tensors", "old.json", "w.safetensors", "m.json"] {
         assert!(!dir.join(name).exists());
     }
     extract("external.webnn", true);
+    cli(
+        dir,
+        &["validate", "external.webnn", "--weights", "w.safetensors"],
+        true,
+    );
+    cli(
+        dir,
+        &[
+            "validate",
+            "external.webnn",
+            "--weights",
+            "missing.safetensors",
+        ],
+        false,
+    );
+    cli(
+        dir,
+        &["validate", "external.webnn", "--weights-manifest", "m.json"],
+        false,
+    );
+    for cmd in ["pack-weights", "unpack-weights", "create-manifest"] {
+        cli(dir, &[cmd, "--help"], false);
+    }
+    let archive = fs::read(dir.join("w.safetensors")).unwrap();
+    cli(
+        dir,
+        &[
+            "extract-weights",
+            "--input",
+            "external.webnn",
+            "--weights",
+            "w.safetensors",
+            "--output-graph",
+            "in.webnn",
+        ],
+        false,
+    );
+    assert_eq!(fs::read(dir.join("w.safetensors")).unwrap(), archive);
     let inline = |path, ok| {
         cli(
             dir,
@@ -90,10 +124,8 @@ fn weight_commands_write_webnn_and_check_paths_before_extraction() {
                 "inline-weights",
                 "--input",
                 "external.webnn",
-                "--manifest",
-                "m.json",
                 "--weights",
-                "w.weights",
+                "w.safetensors",
                 "--output",
                 path,
             ],

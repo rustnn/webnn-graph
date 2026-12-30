@@ -7,11 +7,14 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 ## [Unreleased]
 
 ### Changed
-- Graph file commands and visualizer uploads require `.webnn`. The former `parse` and `serialize` commands are now source-only developer tools. Use `cargo run --example graph_json -- import old.json > model.webnn` to migrate, or `cargo run --example graph_json -- dump model.webnn` to inspect the AST. Serde and JSON weight manifests remain available.
+- Graph file commands and visualizer uploads require `.webnn`. The former `parse` and `serialize` commands are now source-only developer tools. Use `cargo run --example graph_json -- import old.json > model.webnn` to migrate, or `cargo run --example graph_json -- dump model.webnn` to inspect the AST. AST Serde remains available.
 - `clap` is optional, behind a new default `cli` feature that also gates the `webnn-graph` binary;
   `--no-default-features` builds the library without it.
+- External weights use SafeTensors exclusively. `validate --weights`, `extract-weights`, `inline-weights` and the generated JS loader use one archive. Browser clients can use `resolve_external_weights_from_bytes`.
+- Emitted JavaScript passes the softmax axis positionally.
 
 ### Removed
+- Removed raw weight discovery, manifest arguments and errors, `weights`, `weights_io`, `validate_weights`, `pack-weights`, `unpack-weights` and `create-manifest`. [Migrate legacy archives](docs/external-weights.md#legacy-migration) before upgrading.
 - **Breaking** — Removed the `convert-onnx` command, the `onnx` feature, and the `webnn_graph::onnx` and
   `webnn_graph::protos` modules. Use [onnx2webnn](https://github.com/rustnn/onnx2webnn#migrating-from-webnn-graph)
   for ONNX import. Building `webnn-graph` no longer requires `protoc`.
