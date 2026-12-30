@@ -12,7 +12,6 @@ The browser-based graph visualizer is published at
 A model consists of a graph and, when constants are external, a weight sidecar:
 
 - `.webnn` is the compact, human-readable graph representation.
-- `GraphJson` is the equivalent JSON AST used by the Rust API and tooling.
 - `.safetensors` is a self-describing external-weight archive.
 - `.weights` plus `.manifest.json` is the raw binary alternative used by the weight utilities and
   ONNX converter.
@@ -39,13 +38,10 @@ cargo build --no-default-features
 
 ## CLI
 
-The CLI accepts `.webnn` or `GraphJson` where indicated. Run `webnn-graph <command> --help` for the complete
-option list.
+Graph input and output paths must end in `.webnn`. Run `webnn-graph <command> --help` for options.
 
 | Command | Purpose |
 | --- | --- |
-| `parse` | Parse `.webnn` and print `GraphJson`. |
-| `serialize` | Serialize `GraphJson` as `.webnn`. |
 | `validate` | Validate a graph and, optionally, a raw-weight manifest. |
 | `emit-js` | Emit WebNN builder JavaScript and the raw `.weights` loader. |
 | `emit-html` | Emit a standalone interactive graph visualizer. |
@@ -53,18 +49,13 @@ option list.
 | `unpack-weights` | Extract tensors from a `WGWT` `.weights` archive. |
 | `create-manifest` | Create a raw-weight manifest from tensor files. |
 | `extract-weights` | Move inline graph constants into a raw-weight archive. |
-| `inline-weights` | Copy raw external weights into `GraphJson`. |
-| `convert-onnx` | Convert ONNX to `.webnn` or `GraphJson` when the `onnx` feature is enabled. |
+| `inline-weights` | Copy raw external weights into a `.webnn` graph. |
+| `convert-onnx` | Convert ONNX to `.webnn` when the `onnx` feature is enabled. |
 
 Examples:
 
 ```bash
-# Parse and validate a graph.
-cargo run -- parse examples/resnet_head.webnn > /tmp/resnet_head.json
-cargo run -- validate /tmp/resnet_head.json
-
-# Serialize GraphJson back to the text format.
-cargo run -- serialize /tmp/resnet_head.json > /tmp/resnet_head.webnn
+cargo run -- validate examples/resnet_head.webnn
 
 # Generate JavaScript or a standalone visualizer.
 cargo run -- emit-js examples/resnet_head.webnn > /tmp/build_graph.js

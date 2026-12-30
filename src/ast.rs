@@ -26,6 +26,11 @@ pub fn get_static_or_max_size(dim: &Dimension) -> u32 {
     }
 }
 
+/// Typed Rust abstract syntax tree (AST) for a `.webnn` graph.
+///
+/// [`crate::parser::parse_wg_text`] builds this AST directly from text. Operation options
+/// and scalar initializers use [`serde_json::Value`]. Serde supports JSON serialization
+/// and deserialization for diagnostics and scripting. Public graph file I/O requires `.webnn`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GraphJson {
     pub format: String, // "webnn-graph-json"

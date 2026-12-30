@@ -7,6 +7,7 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 ## [Unreleased]
 
 ### Changed
+- Graph file commands and visualizer uploads require `.webnn`. The former `parse` and `serialize` commands are now source-only developer tools. Use `cargo run --example graph_json -- import old.json > model.webnn` to migrate, or `cargo run --example graph_json -- dump model.webnn` to inspect the AST. Serde and JSON weight manifests remain available.
 - `clap` is optional, behind a new default `cli` feature that also gates the `webnn-graph` binary;
   `--no-default-features` builds the library without it.
 

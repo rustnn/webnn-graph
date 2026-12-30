@@ -412,7 +412,7 @@
   <div id="drop-zone">
     <div id="drop-zone-content">
       <h2>📁 Drop WebNN Graph File</h2>
-      <p>Drop a .webnn or .json file here</p>
+      <p>Drop a .webnn file here</p>
     </div>
   </div>
 
@@ -421,7 +421,7 @@
     <label id="file-input-label" for="file-input" title="Load graph file">
       📂 Load File
     </label>
-    <input type="file" id="file-input" accept=".webnn,.json" />
+    <input type="file" id="file-input" accept=".webnn" />
     <button id="fit-btn" title="Fit graph to screen">Fit to Screen</button>
     <button id="export-svg-btn" title="Export as SVG">Export SVG</button>
     <button id="export-png-btn" title="Export as PNG">Export PNG</button>
@@ -468,11 +468,11 @@
         outputs: {}
       };
 
-      // Extract graph name
-      const nameMatch = text.match(/webnn_graph\s+"([^"]+)"/);
-      if (nameMatch) {
-        graph.name = nameMatch[1];
+      const header = text.match(/^(?:\s|#[^\n]*\n)*webnn_graph\s+"((?:[^"\\]|\\.)*)"\s+v\d+\s*(?:@quantized\s*)?\{/);
+      if (!header) {
+        throw new Error('Invalid .webnn graph header.');
       }
+      graph.name = header[1];
 
       // Parse inputs block
       const inputsMatch = text.match(/inputs\s*{([^}]*)}/);
@@ -668,17 +668,10 @@
         reader.onload = (e) => {
           try {
             const content = e.target.result;
-            let graphData;
-
-            if (file.name.endsWith('.json')) {
-              // Parse JSON
-              graphData = JSON.parse(content);
-            } else if (file.name.endsWith('.webnn')) {
-              // Parse .webnn text format
-              graphData = parseWebNNText(content);
-            } else {
-              throw new Error('Unsupported file type. Please use .webnn or .json files.');
+            if (!file.name.endsWith('.webnn')) {
+              throw new Error('Choose a .webnn graph file.');
             }
+            const graphData = parseWebNNText(content);
 
             console.log('Loaded graph:', graphData.name || 'unnamed', 'from', file.name);
             this.onLoad(graphData);

@@ -1,6 +1,6 @@
 # WebNN graph format
 
-The `.webnn` format is a textual representation of the `GraphJson` AST exposed by this crate. It describes
+The `.webnn` format is a textual representation of the graph AST exposed by this crate. It describes
 graph structure and constant declarations; external tensor bytes live in sidecars documented in
 [External weight format](external-weights.md).
 
@@ -51,9 +51,9 @@ for consumers; it does not alter parsing or tensor bytes.
 
 ## Data types and shapes
 
-The text data types map to `GraphJson::DataType` as follows:
+The text data types correspond to these WebNN names.
 
-| Text | GraphJson |
+| Text | WebNN |
 | --- | --- |
 | `f32` | `float32` |
 | `f16` | `float16` |
@@ -135,20 +135,25 @@ The outputs block lists exported operand names:
 outputs { logits; hidden_state; }
 ```
 
-Each name is both the public output binding and the referenced operand name in the text format. `GraphJson`
+Each name is both the public output binding and the referenced operand name in the text format. The AST
 stores outputs as a map from binding name to operand reference; serializing to `.webnn` emits the map keys.
 Consumers that need distinct binding and operand names must normalize them before text serialization.
 
-## GraphJson relationship
+## In-memory representation
 
-The parser maps `.webnn` into these `GraphJson` fields:
+`parse_wg_text` parses `.webnn` text directly into `webnn_graph::ast::GraphJson`, the typed Rust
+abstract syntax tree (AST). It contains the following fields.
 
 - header name, version, and quantized flag;
 - ordered maps of inputs and constants;
 - an ordered list of nodes;
 - an ordered map of output bindings.
 
-`parse_wg_text` parses the DSL. `serialize_graph_to_wg_text` serializes `GraphJson` versions 1 and 2. A graph
+Operation options and scalar initializers use `serde_json::Value`. Developers can use Serde to
+serialize the entire AST to JSON and deserialize it for diagnostics, scripting and internal tooling.
+Public graph file loading and saving support only `.webnn`.
+
+`serialize_graph_to_wg_text` writes graph versions 1 and 2. A graph
 that uses constructs representable in the DSL is stable across parse → serialize → parse, modulo formatting and
 map ordering.
 
