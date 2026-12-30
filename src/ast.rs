@@ -29,12 +29,12 @@ pub fn get_static_or_max_size(dim: &Dimension) -> u32 {
 /// Typed Rust abstract syntax tree (AST) for a `.webnn` graph.
 ///
 /// [`crate::parser::parse_wg_text`] builds this AST directly from text. Operation options
-/// and scalar initializers use [`serde_json::Value`]. Serde supports JSON serialization
-/// and deserialization for diagnostics and scripting. Public graph file I/O requires `.webnn`.
+/// and scalar initializers use [`serde_json::Value`]. Serde supports diagnostics and
+/// scripting. The JSON representation may change between releases. Public graph
+/// file I/O requires `.webnn`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GraphJson {
-    pub format: String, // "webnn-graph-json"
-    pub version: u32,   // 1 or 2
+pub struct Graph {
+    pub version: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     #[serde(default)]
@@ -45,6 +45,30 @@ pub struct GraphJson {
     pub nodes: Vec<Node>,
     // output_name -> value reference name
     pub outputs: BTreeMap<String, String>,
+}
+
+impl Graph {
+    pub fn new() -> Self {
+        Self {
+            version: 2,
+            name: None,
+            quantized: false,
+            inputs: BTreeMap::new(),
+            consts: BTreeMap::new(),
+            nodes: Vec::new(),
+            outputs: BTreeMap::new(),
+        }
+    }
+
+    pub(crate) fn supports_version(&self) -> bool {
+        matches!(self.version, 1 | 2)
+    }
+}
+
+impl Default for Graph {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -138,19 +162,6 @@ pub struct Node {
     pub outputs: Option<Vec<String>>,
 }
 
-pub fn new_graph_json() -> GraphJson {
-    GraphJson {
-        format: "webnn-graph-json".to_string(),
-        version: 2,
-        name: None,
-        quantized: false,
-        inputs: BTreeMap::new(),
-        consts: BTreeMap::new(),
-        nodes: Vec::new(),
-        outputs: BTreeMap::new(),
-    }
-}
-
 impl OperandDesc {
     pub fn static_shape(&self) -> Option<Vec<u32>> {
         let mut shape = Vec::with_capacity(self.shape.len());
@@ -183,14 +194,32 @@ mod tests {
     }
 
     #[test]
-    fn test_new_graph_json() {
-        let graph = new_graph_json();
-        assert_eq!(graph.format, "webnn-graph-json");
+    fn test_new_graph() {
+        let graph = Graph::new();
         assert_eq!(graph.version, 2);
+        assert_eq!(Graph::default().version, graph.version);
         assert!(graph.inputs.is_empty());
         assert!(graph.consts.is_empty());
         assert!(graph.nodes.is_empty());
         assert!(graph.outputs.is_empty());
+    }
+
+    #[test]
+    fn ast_serde_ignores_legacy_format_and_preserves_defaults() {
+        let mut dump = serde_json::json!({
+            "version": 1, "inputs": {}, "nodes": [], "outputs": {}
+        });
+        let graph: Graph = serde_json::from_value(dump.clone()).unwrap();
+        assert_eq!(graph.version, 1);
+        assert!(graph.name.is_none());
+        assert!(!graph.quantized);
+        assert!(graph.consts.is_empty());
+
+        let serialized = serde_json::to_value(graph).unwrap();
+        assert!(serialized.get("format").is_none());
+        dump["format"] = "webnn-graph-json".into();
+        let legacy: Graph = serde_json::from_value(dump).unwrap();
+        assert_eq!(serde_json::to_value(legacy).unwrap(), serialized);
     }
 
     #[test]

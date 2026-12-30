@@ -141,8 +141,9 @@ Consumers that need distinct binding and operand names must normalize them befor
 
 ## In-memory representation
 
-`parse_wg_text` parses `.webnn` text directly into `webnn_graph::ast::GraphJson`, the typed Rust
-abstract syntax tree (AST). It contains the following fields.
+`parse_wg_text` parses `.webnn` text directly into `webnn_graph::ast::Graph`, the typed Rust
+abstract syntax tree (AST). `Graph::new()` and `Graph::default()` create an empty v2 graph.
+The AST contains the following fields.
 
 - header name, version, and quantized flag;
 - ordered maps of inputs and constants;
@@ -151,7 +152,9 @@ abstract syntax tree (AST). It contains the following fields.
 
 Operation options and scalar initializers use `serde_json::Value`. Developers can use Serde to
 serialize the entire AST to JSON and deserialize it for diagnostics, scripting and internal tooling.
-Public graph file loading and saving support only `.webnn`.
+The JSON representation may change between releases. Serde ignores the old `format` field
+when reading dumps and omits it when writing them. Older readers that require this field
+cannot read new dumps. Public graph file I/O uses `.webnn` with its own header and version.
 
 `serialize_graph_to_wg_text` writes graph versions 1 and 2. A graph
 that uses constructs representable in the DSL is stable across parse → serialize → parse, modulo formatting and

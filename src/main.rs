@@ -4,7 +4,7 @@ use std::fs;
 use std::io::Write;
 use std::path::Path;
 
-use webnn_graph::ast::{ConstInit, GraphJson};
+use webnn_graph::ast::{ConstInit, Graph};
 use webnn_graph::emit_html::emit_html;
 use webnn_graph::emit_js::{emit_builder_js, emit_weights_loader_js};
 use webnn_graph::external_weights::resolve_external_weights_with_consumer;
@@ -68,12 +68,12 @@ fn check_graph_path(path: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn load_graph(path: &str) -> anyhow::Result<GraphJson> {
+fn load_graph(path: &str) -> anyhow::Result<Graph> {
     check_graph_path(path)?;
     Ok(parse_wg_text(&fs::read_to_string(path)?)?)
 }
 
-fn stage_graph(path: &str, graph: &GraphJson) -> anyhow::Result<tempfile::NamedTempFile> {
+fn stage_graph(path: &str, graph: &Graph) -> anyhow::Result<tempfile::NamedTempFile> {
     let text = serialize_graph_to_wg_text(graph, Default::default())?;
     let mut file = tempfile::NamedTempFile::new_in(Path::new(path).parent().unwrap())?;
     file.write_all(text.as_bytes())?;

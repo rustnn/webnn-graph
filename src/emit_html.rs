@@ -1,13 +1,13 @@
-use crate::ast::GraphJson;
+use crate::ast::Graph;
 
 const HTML_TEMPLATE: &str = include_str!("html_template.html");
 
 /// Emit a standalone HTML visualizer for the graph
-pub fn emit_html(graph: &GraphJson) -> String {
-    let graph_json = serde_json::to_string(graph).unwrap();
+pub fn emit_html(graph: &Graph) -> String {
+    let json = serde_json::to_string(graph).unwrap();
 
     // Escape closing script tags to prevent injection
-    let escaped = graph_json.replace("</script>", "<\\/script>");
+    let escaped = json.replace("</script>", "<\\/script>");
 
     HTML_TEMPLATE.replace("{{GRAPH_DATA}}", &escaped)
 }
@@ -15,11 +15,11 @@ pub fn emit_html(graph: &GraphJson) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ast::{new_graph_json, to_dimension_vector, DataType, OperandDesc};
+    use crate::ast::{to_dimension_vector, DataType, OperandDesc};
 
     #[test]
     fn test_emit_html_basic_graph() {
-        let mut g = new_graph_json();
+        let mut g = Graph::new();
         g.name = Some("test".to_string());
         g.inputs.insert(
             "x".to_string(),
@@ -39,14 +39,14 @@ mod tests {
 
     #[test]
     fn test_html_contains_dagre() {
-        let g = new_graph_json();
+        let g = Graph::new();
         let html = emit_html(&g);
         assert!(html.contains("dagre"));
     }
 
     #[test]
     fn test_json_escaping() {
-        let mut g = new_graph_json();
+        let mut g = Graph::new();
         g.name = Some("test</script><script>alert('xss')".to_string());
         let html = emit_html(&g);
 

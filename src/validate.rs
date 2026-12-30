@@ -2,12 +2,12 @@ use std::collections::BTreeSet;
 
 use thiserror::Error;
 
-use crate::ast::GraphJson;
+use crate::ast::Graph;
 
 #[derive(Debug, Error)]
 pub enum ValidateError {
-    #[error("unsupported format/version: {0} v{1}")]
-    BadFormat(String, u32),
+    #[error("unsupported version: {0}")]
+    UnsupportedVersion(u32),
 
     #[error("outputs must be non-empty")]
     EmptyOutputs,
@@ -22,9 +22,9 @@ pub enum ValidateError {
     BadOutputRef { out: String, ref_: String },
 }
 
-pub fn validate_graph(g: &GraphJson) -> Result<(), ValidateError> {
-    if g.format != "webnn-graph-json" || (g.version != 1 && g.version != 2) {
-        return Err(ValidateError::BadFormat(g.format.clone(), g.version));
+pub fn validate_graph(g: &Graph) -> Result<(), ValidateError> {
+    if !g.supports_version() {
+        return Err(ValidateError::UnsupportedVersion(g.version));
     }
     if g.outputs.is_empty() {
         return Err(ValidateError::EmptyOutputs);
@@ -69,10 +69,10 @@ pub fn validate_graph(g: &GraphJson) -> Result<(), ValidateError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ast::{new_graph_json, to_dimension_vector, DataType, Node, OperandDesc};
+    use crate::ast::{to_dimension_vector, DataType, Node, OperandDesc};
     #[test]
     fn test_validate_graph_success() {
-        let mut g = new_graph_json();
+        let mut g = Graph::new();
         g.inputs.insert(
             "x".to_string(),
             OperandDesc {
@@ -93,25 +93,25 @@ mod tests {
     }
 
     #[test]
-    fn test_validate_graph_bad_format() {
-        let mut g = new_graph_json();
-        g.format = "invalid".to_string();
+    fn test_validate_graph_unsupported_version() {
+        let mut g = Graph::new();
+        g.version = 3;
         g.outputs.insert("x".to_string(), "x".to_string());
 
         let result = validate_graph(&g);
-        assert!(matches!(result, Err(ValidateError::BadFormat(_, _))));
+        assert!(matches!(result, Err(ValidateError::UnsupportedVersion(3))));
     }
 
     #[test]
     fn test_validate_graph_empty_outputs() {
-        let g = new_graph_json();
+        let g = Graph::new();
         let result = validate_graph(&g);
         assert!(matches!(result, Err(ValidateError::EmptyOutputs)));
     }
 
     #[test]
     fn test_validate_graph_duplicate_node_id() {
-        let mut g = new_graph_json();
+        let mut g = Graph::new();
         g.inputs.insert(
             "x".to_string(),
             OperandDesc {
@@ -141,7 +141,7 @@ mod tests {
 
     #[test]
     fn test_validate_graph_unknown_ref() {
-        let mut g = new_graph_json();
+        let mut g = Graph::new();
         g.inputs.insert(
             "x".to_string(),
             OperandDesc {
@@ -164,7 +164,7 @@ mod tests {
 
     #[test]
     fn test_validate_graph_bad_output_ref() {
-        let mut g = new_graph_json();
+        let mut g = Graph::new();
         g.inputs.insert(
             "x".to_string(),
             OperandDesc {

@@ -1,8 +1,8 @@
-//! Developer-only JSON interchange for scripts and legacy graph migration.
+//! Developer-only AST dumps for scripts and legacy graph migration.
 use clap::{Parser, Subcommand};
 use std::fs;
 use std::path::PathBuf;
-use webnn_graph::ast::GraphJson;
+use webnn_graph::ast::Graph;
 use webnn_graph::parser::parse_wg_text;
 use webnn_graph::serialize::{serialize_graph_to_wg_text, SerializeOptions};
 
@@ -16,7 +16,7 @@ struct Cli {
 enum Command {
     /// Print the AST of a .webnn file as JSON.
     Dump { path: PathBuf },
-    /// Print a legacy JSON graph as .webnn text.
+    /// Print an AST dump or legacy JSON graph as .webnn text.
     Import {
         path: PathBuf,
         #[arg(long)]
@@ -31,7 +31,7 @@ fn main() -> anyhow::Result<()> {
             println!("{}", serde_json::to_string_pretty(&graph)?);
         }
         Command::Import { path, quantized } => {
-            let graph: GraphJson = serde_json::from_reader(fs::File::open(path)?)?;
+            let graph: Graph = serde_json::from_reader(fs::File::open(path)?)?;
             for (name, operand) in &graph.outputs {
                 anyhow::ensure!(
                     name == operand,

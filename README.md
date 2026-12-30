@@ -68,8 +68,8 @@ webnn-graph validate model.webnn
 
 ## Rust library
 
-The public library exposes the format AST, parser, serializer, validation helpers, external-weight resolver,
-SafeTensors writer, and JavaScript/HTML emitters.
+The parser and serializer share a [typed AST](docs/webnn-format.md#in-memory-representation),
+`webnn_graph::ast::Graph`. The library also provides validation, SafeTensors I/O and JavaScript/HTML emitters.
 
 ```rust
 use std::error::Error;

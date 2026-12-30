@@ -1,10 +1,8 @@
-use crate::ast::{ConstInit, Dimension, GraphJson, Node};
+use crate::ast::{ConstInit, Dimension, Graph, Node};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum SerializeError {
-    #[error("invalid format: {0}")]
-    InvalidFormat(String),
     #[error("unsupported version: {0}")]
     UnsupportedVersion(u32),
 }
@@ -19,16 +17,12 @@ pub struct SerializeOptions {
 }
 
 pub fn serialize_graph_to_wg_text(
-    graph: &GraphJson,
+    graph: &Graph,
     opts: SerializeOptions,
 ) -> Result<String, SerializeError> {
     let mut output = String::new();
 
-    // Validate format
-    if graph.format != "webnn-graph-json" {
-        return Err(SerializeError::InvalidFormat(graph.format.clone()));
-    }
-    if graph.version != 1 && graph.version != 2 {
+    if !graph.supports_version() {
         return Err(SerializeError::UnsupportedVersion(graph.version));
     }
 
@@ -186,14 +180,24 @@ fn escape_string(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ast::{
-        new_graph_json, to_dimension_vector, ConstDecl, ConstInit, DataType, Node, OperandDesc,
-    };
+    use crate::ast::{to_dimension_vector, ConstDecl, ConstInit, DataType, Node, OperandDesc};
     use crate::parser::parse_wg_text;
 
     #[test]
+    fn rejects_unsupported_version() {
+        let graph = Graph {
+            version: 3,
+            ..Graph::new()
+        };
+        assert!(matches!(
+            serialize_graph_to_wg_text(&graph, SerializeOptions::default()),
+            Err(SerializeError::UnsupportedVersion(3))
+        ));
+    }
+
+    #[test]
     fn test_serialize_simple_graph() {
-        let mut g = new_graph_json();
+        let mut g = Graph::new();
         g.name = Some("test".to_string());
         g.inputs.insert(
             "x".to_string(),
@@ -222,7 +226,7 @@ mod tests {
 
     #[test]
     fn test_serialize_dynamic_input_shape() {
-        let mut g = new_graph_json();
+        let mut g = Graph::new();
         g.name = Some("dyn".to_string());
         g.inputs.insert(
             "x".to_string(),
@@ -244,7 +248,7 @@ mod tests {
 
     #[test]
     fn test_serialize_weights_annotation() {
-        let mut g = new_graph_json();
+        let mut g = Graph::new();
         g.name = Some("test".to_string());
         g.consts.insert(
             "W".to_string(),
@@ -264,7 +268,7 @@ mod tests {
 
     #[test]
     fn test_serialize_scalar_annotation() {
-        let mut g = new_graph_json();
+        let mut g = Graph::new();
         g.name = Some("test".to_string());
         g.consts.insert(
             "scale".to_string(),
@@ -284,7 +288,7 @@ mod tests {
 
     #[test]
     fn test_serialize_multi_output_node() {
-        let mut g = new_graph_json();
+        let mut g = Graph::new();
         g.name = Some("test".to_string());
         g.inputs.insert(
             "x".to_string(),
@@ -308,7 +312,7 @@ mod tests {
 
     #[test]
     fn test_serialize_node_options() {
-        let mut g = new_graph_json();
+        let mut g = Graph::new();
         g.name = Some("test".to_string());
         g.inputs.insert(
             "x".to_string(),
@@ -339,7 +343,7 @@ mod tests {
 
     #[test]
     fn test_serialize_various_dtypes() {
-        let mut g = new_graph_json();
+        let mut g = Graph::new();
         g.name = Some("test".to_string());
 
         let dtypes = vec![
@@ -414,7 +418,7 @@ webnn_graph "resnet_head" v1 {
 
     #[test]
     fn test_default_graph_name() {
-        let mut g = new_graph_json();
+        let mut g = Graph::new();
         // No name set (None)
         g.outputs.insert("x".to_string(), "x".to_string());
 
@@ -424,7 +428,7 @@ webnn_graph "resnet_head" v1 {
 
     #[test]
     fn test_string_escaping() {
-        let mut g = new_graph_json();
+        let mut g = Graph::new();
         g.name = Some("test\"with\\quotes".to_string());
         g.outputs.insert("x".to_string(), "x".to_string());
 
@@ -437,7 +441,7 @@ webnn_graph "resnet_head" v1 {
 
     #[test]
     fn test_value_types() {
-        let mut g = new_graph_json();
+        let mut g = Graph::new();
         g.name = Some("test".to_string());
         g.inputs.insert(
             "x".to_string(),
