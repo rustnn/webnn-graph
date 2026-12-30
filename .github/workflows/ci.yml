@@ -31,20 +31,6 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      - name: Install protoc (Linux)
-        if: ${{ runner.os == 'Linux' && !matrix.minimal }}
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y protobuf-compiler
-
-      - name: Install protoc (macOS)
-        if: ${{ runner.os == 'macOS' && !matrix.minimal }}
-        run: brew install protobuf
-
-      - name: Install protoc (Windows)
-        if: ${{ runner.os == 'Windows' && !matrix.minimal }}
-        run: choco install protoc
-
       - name: Cache cargo registry
         uses: actions/cache@v4
         with:
@@ -68,15 +54,6 @@ jobs:
           key: ${{ runner.os }}-${{ matrix.minimal }}-target-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-${{ matrix.minimal }}-target-
-
-      # Cache the ResNet-50 ONNX model separately so it survives Cargo.lock churn
-      # and is not evicted as collateral damage when the target/ cache is invalidated.
-      # Static key — bump the suffix only if the upstream model URL changes.
-      - name: Cache ResNet-50 ONNX model
-        uses: actions/cache@v4
-        with:
-          path: target/test-data
-          key: resnet50-onnx-opset16-v1
 
       - name: Check formatting
         run: make fmt-check
@@ -102,11 +79,6 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      - name: Install protoc
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y protobuf-compiler
-
       - name: Cache cargo registry
         uses: actions/cache@v4
         with:
@@ -127,12 +99,6 @@ jobs:
           path: target
           key: ubuntu-stable-target-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: ubuntu-stable-target-
-
-      - name: Cache ResNet-50 ONNX model
-        uses: actions/cache@v4
-        with:
-          path: target/test-data
-          key: resnet50-onnx-opset16-v1
 
       - name: Check formatting
         run: make fmt-check

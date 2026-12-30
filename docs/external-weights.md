@@ -103,13 +103,11 @@ The external resolver accepts related manifest layouts as long as `tensors.<name
 `byteLength` are present. It validates integer conversion, range addition, and file bounds. Graph dtype and
 shape remain authoritative during resolution; the richer manifest fields are consumed by the pack/unpack tools.
 
-Two current producers use absolute offsets differently:
+`pack-weights` and `extract-weights` write `WGWT`, followed by a little-endian U32 version (`1`), then tensor
+bytes. The first tensor offset is 8. `unpack-weights` and `inline-weights` validate this header.
 
-- `pack-weights` and `extract-weights` write `WGWT`, followed by a little-endian U32 version (`1`), then tensor
-  bytes. Their first tensor offset is 8. `unpack-weights` and `inline-weights` validate this header.
-- `convert-onnx` writes a headerless concatenation whose first tensor offset is 0.
-
-Because offsets are absolute, the shared external resolver can load both layouts without interpreting a header.
+The shared resolver reads absolute offsets from the manifest, so it also accepts legacy headerless archives
+whose first tensor starts at offset 0.
 
 ## SafeTensors writer
 

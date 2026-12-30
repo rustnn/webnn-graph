@@ -113,21 +113,12 @@ fn weight_commands_write_webnn_and_check_paths_before_extraction() {
     assert!(graph.quantized);
 }
 
-#[cfg(feature = "onnx")]
 #[test]
-fn rejects_json_before_converting_onnx() {
+fn cli_does_not_offer_onnx_conversion() {
     let dir = tempfile::tempdir().unwrap();
-    let output = cli(
-        dir.path(),
-        &[
-            "convert-onnx",
-            "--input",
-            "missing.onnx",
-            "--output",
-            "bad.json",
-        ],
-        false,
-    );
-    assert!(String::from_utf8_lossy(&output.stderr).contains(".webnn"));
+    let help = cli(dir.path(), &["--help"], true);
+    assert!(!String::from_utf8_lossy(&help.stdout).contains("convert-onnx"));
+    let output = cli(dir.path(), &["convert-onnx", "--help"], false);
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unrecognized subcommand"));
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
 }
