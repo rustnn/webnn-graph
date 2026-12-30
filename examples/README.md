@@ -84,20 +84,3 @@ cargo run -- emit-html examples/resnet_head.webnn > /tmp/resnet_head.html
 
 Executing the generated builder requires a JavaScript environment that implements the WebNN APIs used by the
 graph. The emitters do not provide a WebNN runtime.
-
-## ONNX conversion
-
-ONNX conversion is available with the default `onnx` feature:
-
-```bash
-cargo run -- convert-onnx \
-  --input model.onnx \
-  --output model.webnn \
-  --weights model.weights \
-  --manifest model.manifest.json \
-  --override-dim batch_size=1 \
-  --optimize
-```
-
-See [ONNX to WebNN lowering](../docs/onnx-lowering.md) and
-[Dynamic dimensions](../docs/dynamic-dimensions-guide.md) for current conversion behavior.

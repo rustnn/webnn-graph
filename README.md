@@ -1,8 +1,8 @@
 # webnn-graph
 
 `webnn-graph` is a Rust library and command-line tool for a WebNN-oriented graph DSL. It parses and
-serializes `.webnn` files, validates graph structure, manages external weights, emits JavaScript and
-interactive HTML, and optionally converts ONNX models into the DSL.
+serializes `.webnn` files, validates graph structure, manages external weights, and emits JavaScript
+and interactive HTML.
 
 The browser-based graph visualizer is published at
 [rustnn.github.io/webnn-graph](https://rustnn.github.io/webnn-graph/).
@@ -13,8 +13,7 @@ A model consists of a graph and, when constants are external, a weight sidecar:
 
 - `.webnn` is the compact, human-readable graph representation.
 - `.safetensors` is a self-describing external-weight archive.
-- `.weights` plus `.manifest.json` is the raw binary alternative used by the weight utilities and
-  ONNX converter.
+- `.weights` plus `.manifest.json` is the raw binary alternative used by the weight utilities.
 
 The canonical contracts are documented in:
 
@@ -28,9 +27,7 @@ cargo build
 cargo test
 ```
 
-ONNX conversion is enabled by the default `onnx` feature, and the `webnn-graph` binary by the default `cli`
-feature (which pulls in `clap`). Build only the parser, serializer, validators, emitters, and weight utilities
-with:
+The only default feature, `cli`, builds the binary with `clap`. To build the library alone, run:
 
 ```bash
 cargo build --no-default-features
@@ -50,7 +47,6 @@ Graph input and output paths must end in `.webnn`. Run `webnn-graph <command> --
 | `create-manifest` | Create a raw-weight manifest from tensor files. |
 | `extract-weights` | Move inline graph constants into a raw-weight archive. |
 | `inline-weights` | Copy raw external weights into a `.webnn` graph. |
-| `convert-onnx` | Convert ONNX to `.webnn` when the `onnx` feature is enabled. |
 
 Examples:
 
@@ -64,36 +60,20 @@ cargo run -- emit-html examples/resnet_head.webnn > /tmp/graph.html
 
 See [examples/README.md](examples/README.md) for the raw-weight workflow.
 
-## ONNX conversion
+## Importing ONNX models
 
-The converter accepts `ai.onnx` opsets 11 through 20. Static dimension overrides and optional constant
-folding can resolve shape-critical ONNX expressions. Experimental bounded dynamic input metadata is available,
-but operations whose arguments must be static still require concrete values.
+Use [onnx2webnn](https://github.com/rustnn/onnx2webnn#migrating-from-webnn-graph) to convert a model.
+Keep the exported `.webnn` file and any sibling `.safetensors` file together.
 
 ```bash
-cargo run -- convert-onnx \
-  --input model.onnx \
-  --output model.webnn \
-  --weights model.weights \
-  --manifest model.manifest.json \
-  --override-dim batch_size=1 \
-  --override-dim sequence_length=128 \
-  --optimize
+onnx2webnn convert --model model.onnx --output model.webnn
+webnn-graph validate model.webnn
 ```
-
-Without `--inline-weights`, conversion produces `.webnn`, `.weights`, and `.manifest.json` artifacts. Use
-`--experimental-dynamic-inputs` to preserve unresolved input dimensions as bounded `dyn(...)` metadata where
-the lowering can otherwise proceed.
-
-See:
-
-- [ONNX to WebNN lowering](docs/onnx-lowering.md)
-- [Dynamic dimensions](docs/dynamic-dimensions-guide.md)
 
 ## Rust library
 
-The public library exposes the format AST, parser, serializer, validation helpers, external-weight resolver and
-SafeTensors writer, JavaScript/HTML emitters, and the optional ONNX converter.
+The public library exposes the format AST, parser, serializer, validation helpers, external-weight resolver,
+SafeTensors writer, and JavaScript/HTML emitters.
 
 ```rust
 use std::error::Error;

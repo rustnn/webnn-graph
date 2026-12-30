@@ -11,6 +11,11 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 - `clap` is optional, behind a new default `cli` feature that also gates the `webnn-graph` binary;
   `--no-default-features` builds the library without it.
 
+### Removed
+- **Breaking** — Removed the `convert-onnx` command, the `onnx` feature, and the `webnn_graph::onnx` and
+  `webnn_graph::protos` modules. Use [onnx2webnn](https://github.com/rustnn/onnx2webnn#migrating-from-webnn-graph)
+  for ONNX import. Building `webnn-graph` no longer requires `protoc`.
+
 ## [0.4.0] - 2026-10-15
 
 ### Added
