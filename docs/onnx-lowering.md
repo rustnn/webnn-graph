@@ -1,8 +1,7 @@
 # ONNX to WebNN lowering
 
-The optional `onnx` feature converts ONNX models into the `GraphJson` AST and serializes them as `.webnn` or
-JSON. The converter accepts `ai.onnx` opsets 11 through 20. Other domains are retained for operator-specific
-handling rather than being checked by the `ai.onnx` opset guard.
+The optional `onnx` feature converts ONNX models to `.webnn`. It accepts `ai.onnx` opsets 11 through 20.
+Other domains are handled by individual operators.
 
 ## Conversion flow
 
@@ -13,7 +12,7 @@ handling rather than being checked by the `ai.onnx` opset guard.
 5. Infer intermediate types and shapes required by each supported lowering.
 6. Lower each ONNX node through the operator registry.
 7. Optionally extract constants to `.weights` plus `.manifest.json`.
-8. Serialize the resulting `GraphJson` as `.webnn` or JSON.
+8. Write the graph as `.webnn`.
 
 Unsupported opsets, operators, dtypes, attributes, or unresolved shape-critical values fail conversion with an
 error. The converter does not silently omit a node.
@@ -80,7 +79,7 @@ See [External weight format](external-weights.md) for both raw and SafeTensors c
 The converter emits graph version 2 when at least one input retains a bounded dynamic dimension; otherwise it
 emits version 1. Both versions use the same nodes, constants, and output structures.
 
-The `@quantized` graph flag is metadata carried by `GraphJson` and serialization. It does not select a different
+The `@quantized` graph flag is metadata preserved by serialization. It does not select a different
 ONNX lowering pipeline by itself.
 
 ## Diagnostics
@@ -98,9 +97,8 @@ When conversion fails, first check:
 - whether `--optimize` can fold the shape-producing expression;
 - whether the specific operator form and attributes have a registered lowering.
 
-After conversion, parse and validate the artifact independently:
+After conversion, validate the artifact independently:
 
 ```bash
-webnn-graph parse model.webnn > model.json
 webnn-graph validate model.webnn --weights-manifest model.manifest.json
 ```

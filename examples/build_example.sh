@@ -52,4 +52,4 @@ echo "=== Generated Files ==="
 ls -lh examples/resnet_head.manifest.json examples/resnet_head.weights examples/buildGraph.js | awk '{print $9, "-", $5}'
 echo
 
-echo "See examples/README.md for parse, serialize, validation, emitter, and unpack commands."
+echo "See examples/README.md for validation, emitter, and unpack commands."

@@ -1,4 +1,4 @@
-.PHONY: all build test fmt clean run check lint help parse validate emit-js emit-html coverage minimal
+.PHONY: all build test fmt clean run check lint help validate emit-js emit-html coverage minimal
 
 CARGO_FLAGS ?=
 
@@ -45,23 +45,13 @@ check:
 clean:
 	cargo clean
 
-# Run the CLI tool (parse example)
-run:
-	cargo run $(CARGO_FLAGS) --bin webnn-graph -- parse examples/resnet_head.webnn
+run: validate
 
-# Parse example graph
-parse:
-	cargo run $(CARGO_FLAGS) --bin webnn-graph -- parse examples/resnet_head.webnn
-
-# Validate example graph
 validate:
-	cargo run $(CARGO_FLAGS) --bin webnn-graph -- parse examples/resnet_head.webnn > /tmp/graph.json && \
-	cargo run $(CARGO_FLAGS) --bin webnn-graph -- validate /tmp/graph.json --weights-manifest examples/weights.manifest.json
+	cargo run $(CARGO_FLAGS) --bin webnn-graph -- validate examples/resnet_head.webnn --weights-manifest examples/resnet_head.manifest.json
 
-# Emit JavaScript for example graph
 emit-js:
-	cargo run $(CARGO_FLAGS) --bin webnn-graph -- parse examples/resnet_head.webnn > /tmp/graph.json && \
-	cargo run $(CARGO_FLAGS) --bin webnn-graph -- emit-js /tmp/graph.json
+	cargo run $(CARGO_FLAGS) --bin webnn-graph -- emit-js examples/resnet_head.webnn
 
 # Generate HTML visualizer for example graph
 emit-html:
@@ -99,7 +89,6 @@ help:
 	@echo "  make check         - Quick compile check"
 	@echo "  make clean         - Clean build artifacts"
 	@echo "  make run           - Run CLI with example"
-	@echo "  make parse         - Parse example graph"
 	@echo "  make validate      - Validate example graph"
 	@echo "  make emit-js       - Emit JavaScript for example"
 	@echo "  make emit-html     - Generate HTML visualizer for example"

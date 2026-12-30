@@ -18,6 +18,9 @@ const MAX_SUPPORTED_OPSET: i64 = 20;
 
 #[derive(Debug, Error)]
 pub enum OnnxError {
+    #[error("Expected a .webnn graph file: {0}")]
+    InvalidOutputPath(String),
+
     #[error("failed to read ONNX file: {0}")]
     IoError(#[from] std::io::Error),
 
@@ -1348,7 +1351,7 @@ pub(crate) fn dynamic_range_length_dimension(
 pub struct ConvertOptions {
     /// Extract weights to external file (default: true)
     pub extract_weights: bool,
-    /// Output file path for graph (.webnn or .json)
+    /// Destination for the returned graph. Must end in `.webnn`.
     pub output_path: String,
     /// Weights file path (.weights)
     pub weights_path: Option<String>,
@@ -2985,6 +2988,11 @@ pub fn convert_onnx<P: AsRef<Path>>(
     onnx_path: P,
     mut options: ConvertOptions,
 ) -> Result<GraphJson, OnnxError> {
+    let output = Path::new(&options.output_path);
+    if output.extension().is_none_or(|ext| ext != "webnn") || output.is_dir() {
+        return Err(OnnxError::InvalidOutputPath(options.output_path));
+    }
+
     // Read ONNX file
     let onnx_path_ref = onnx_path.as_ref();
     let onnx_bytes = fs::read(onnx_path_ref)?;

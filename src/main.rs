@@ -1,6 +1,5 @@
 use clap::{Parser, Subcommand};
 use std::fs;
-#[cfg(feature = "onnx")]
 use std::path::Path;
 
 use webnn_graph::ast::GraphJson;
@@ -18,7 +17,7 @@ use webnn_graph::weights_io::{
 
 #[derive(Parser)]
 #[command(name = "webnn-graph")]
-#[command(about = "WebNN Graph DSL tools", long_about = None)]
+#[command(about = "WebNN graph tools for .webnn files", long_about = None)]
 struct Cli {
     /// Enable debug output
     #[arg(long, global = true)]
@@ -30,9 +29,6 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    Parse {
-        path: String,
-    },
     Validate {
         path: String,
         #[arg(long)]
@@ -43,12 +39,6 @@ enum Command {
     },
     EmitHtml {
         path: String,
-    },
-    Serialize {
-        path: String,
-        /// Mark output as quantized (adds @quantized flag to header/options)
-        #[arg(long)]
-        quantized: bool,
     },
     PackWeights {
         #[arg(long)]
@@ -102,7 +92,7 @@ enum Command {
         #[arg(long)]
         input: String,
 
-        /// Output graph file (.webnn or .json)
+        /// Output graph file (.webnn)
         #[arg(long)]
         output: Option<String>,
 
@@ -137,21 +127,24 @@ enum Command {
     },
 }
 
-/// Load a graph from either .webnn text format or JSON format (auto-detect)
-fn load_graph(path: &str) -> anyhow::Result<GraphJson> {
-    let content = fs::read_to_string(path)?;
-    let trimmed = content.trim_start();
+fn check_graph_path(path: &str) -> anyhow::Result<()> {
+    let file = Path::new(path);
+    anyhow::ensure!(
+        file.extension().is_some_and(|ext| ext == "webnn") && !file.is_dir(),
+        "Expected a .webnn graph file: {path}"
+    );
+    Ok(())
+}
 
-    // Auto-detect format: .webnn starts with "webnn_graph", JSON starts with "{"
-    if trimmed.starts_with("webnn_graph") {
-        Ok(parse_wg_text(&content)?)
-    } else if trimmed.starts_with('{') {
-        Ok(serde_json::from_str(&content)?)
-    } else {
-        Err(anyhow::anyhow!(
-            "Unknown format: file must be .webnn text (starts with 'webnn_graph') or JSON (starts with '{{')"
-        ))
-    }
+fn load_graph(path: &str) -> anyhow::Result<GraphJson> {
+    check_graph_path(path)?;
+    Ok(parse_wg_text(&fs::read_to_string(path)?)?)
+}
+
+fn write_graph(path: &str, graph: &GraphJson) -> anyhow::Result<()> {
+    let text = serialize_graph_to_wg_text(graph, Default::default())?;
+    fs::write(path, text)?;
+    Ok(())
 }
 
 fn main() -> anyhow::Result<()> {
@@ -163,11 +156,6 @@ fn main() -> anyhow::Result<()> {
     }
 
     match cli.cmd {
-        Command::Parse { path } => {
-            let txt = fs::read_to_string(path)?;
-            let g = parse_wg_text(&txt)?;
-            println!("{}", serde_json::to_string_pretty(&g)?);
-        }
         Command::Validate {
             path,
             weights_manifest,
@@ -200,19 +188,6 @@ fn main() -> anyhow::Result<()> {
             let html = emit_html(&g);
             print!("{html}");
         }
-        Command::Serialize { path, quantized } => {
-            let txt = fs::read_to_string(path)?;
-            let g: GraphJson = serde_json::from_str(&txt)?;
-            let mut g = g;
-            if quantized {
-                g.quantized = true;
-            }
-            let wg_text = serialize_graph_to_wg_text(
-                &g,
-                webnn_graph::serialize::SerializeOptions { quantized },
-            )?;
-            print!("{}", wg_text);
-        }
         Command::PackWeights {
             manifest,
             input_dir,
@@ -241,10 +216,10 @@ fn main() -> anyhow::Result<()> {
             manifest,
             output_graph,
         } => {
+            check_graph_path(&output_graph)?;
             let g = load_graph(&input)?;
             let new_graph = extract_weights(&g, &output_dir, &weights, &manifest)?;
-            let json = serde_json::to_string_pretty(&new_graph)?;
-            fs::write(&output_graph, json)?;
+            write_graph(&output_graph, &new_graph)?;
             eprintln!("Wrote graph with weight references to: {}", output_graph);
         }
         Command::InlineWeights {
@@ -253,10 +228,10 @@ fn main() -> anyhow::Result<()> {
             manifest,
             output,
         } => {
+            check_graph_path(&output)?;
             let g = load_graph(&input)?;
             let new_graph = inline_weights(&g, &weights, &manifest)?;
-            let json = serde_json::to_string_pretty(&new_graph)?;
-            fs::write(&output, json)?;
+            write_graph(&output, &new_graph)?;
             eprintln!("Wrote graph with inline weights to: {}", output);
         }
         #[cfg(feature = "onnx")]
@@ -348,17 +323,7 @@ fn main() -> anyhow::Result<()> {
 
             let graph = convert_onnx(&input, options)?;
 
-            // Serialize to .webnn text format (default) or JSON
-            let output_content = if output_path.ends_with(".json") {
-                serde_json::to_string_pretty(&graph)?
-            } else {
-                serialize_graph_to_wg_text(
-                    &graph,
-                    webnn_graph::serialize::SerializeOptions::default(),
-                )?
-            };
-
-            fs::write(&output_path, output_content)?;
+            write_graph(&output_path, &graph)?;
             eprintln!("✓ Converted ONNX model to: {}", output_path);
 
             if !inline_weights {

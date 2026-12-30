@@ -1,6 +1,6 @@
 # External weight format
 
-A `GraphJson` constant with `ConstInit::Weights { ref }`, rendered in `.webnn` as `@weights("ref")`, obtains
+An AST constant with `ConstInit::Weights { ref }`, rendered in `.webnn` as `@weights("ref")`, obtains
 its bytes from a sidecar. The graph declaration remains authoritative for the logical data type and shape.
 
 Two sidecar families are supported:
@@ -28,7 +28,7 @@ same requested reference.
 
 Resolution reads the SafeTensors header, or the manifest, and then one referenced tensor at a time: each tensor
 range is read from the file into its own buffer, converted where the declaration needs it (BF16 to float32), and
-stored as the owned `InlineBytes` payload used by `GraphJson` consumers. The whole archive is never held in
+stored as the owned `InlineBytes` payload used by AST consumers. The whole archive is never held in
 memory, so the peak is the resolved graph plus one tensor. A buffer that cannot be allocated fails with
 `ReadFile` and an out-of-memory error instead of aborting.
 
@@ -69,7 +69,7 @@ extension:
 - physical shape: `[ceil(logical_element_count / 2)]`
 - byte layout: the first logical element occupies the low nibble and the second occupies the high nibble
 
-The `.webnn` or `GraphJson` declaration retains the logical 4-bit dtype and original shape. The loader requires
+The `.webnn` declaration retains the logical 4-bit dtype and original shape. The loader requires
 the marker whenever an archive is used for an external 4-bit declaration. It rejects a missing or unknown
 marker, non-U8 storage, an incorrect physical shape or byte count, overflow, and missing references.
 
@@ -113,7 +113,7 @@ Because offsets are absolute, the shared external resolver can load both layouts
 
 ## SafeTensors writer
 
-`write_external_weights_safetensors` accepts a `GraphJson`, bytes keyed by weight reference, and a destination
+`write_external_weights_safetensors` accepts a graph AST, bytes keyed by weight reference, and a destination
 path. It rejects missing bytes, conflicting declarations, unsupported mappings, shape/length mismatches, and
 packed element-count overflow. It adds the packed-4-bit marker only when the graph contains external Int4 or
 Uint4 tensors.

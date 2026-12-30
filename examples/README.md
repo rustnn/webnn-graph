@@ -20,12 +20,10 @@ For format details, see:
 Some generated artifacts are checked in for inspection. Rerun the script before relying on them after changing
 the graph, manifest, tensors, or emitter.
 
-## Parse, serialize, and validate
+## Validate
 
 ```bash
-cargo run -- parse examples/format_reference.webnn > /tmp/format_reference.json
-cargo run -- serialize /tmp/format_reference.json > /tmp/format_reference.webnn
-cargo run -- validate /tmp/format_reference.webnn
+cargo run -- validate examples/format_reference.webnn
 ```
 
 The format-reference graph declares an external tensor for syntax coverage. Parsing and structural validation do
