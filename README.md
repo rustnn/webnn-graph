@@ -112,10 +112,12 @@ The repository keeps prose lines at or below 120 characters.
 ### Rebuilding the visualizer
 
 Ordinary Cargo builds use the bundled parser. After changing the parser, AST, validator or
-`src/html_template.html`, regenerate `src/visualizer_parser.js` and `docs/index.html` with Python 3 and:
+`src/html_template.html`, regenerate `src/visualizer_parser.js` and `docs/index.html` with Python 3.
+Install `rust-src` to match the standard library paths embedded in the checked-in WASM.
 
 ```bash
 rustup target add wasm32-unknown-unknown --toolchain 1.97.0
+rustup component add rust-src --toolchain 1.97.0
 npm install --prefix visualizer/target --no-save wasm-pack@0.15.2 dagre@0.8.5
 PATH="$PWD/visualizer/target/node_modules/.bin:$PATH" make visualizer
 ```
