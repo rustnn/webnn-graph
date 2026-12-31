@@ -1,0 +1,37 @@
+name: Visualizer
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  visualizer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+        with:
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy, rust-src
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install visualizer tools
+        run: |
+          npm install --prefix visualizer/target --no-save wasm-pack@0.15.2 dagre@0.8.5
+          echo "$PWD/visualizer/target/node_modules/.bin" >> "$GITHUB_PATH"
+          python -m pip install playwright==1.66.1
+      - name: Check the WASM wrapper
+        run: |
+          cargo fmt --manifest-path visualizer/Cargo.toml --check
+          cargo clippy --locked --manifest-path visualizer/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
+      - name: Check generated assets
+        run: |
+          make visualizer
+          git diff --exit-code --stat -- src/visualizer_parser.js docs/index.html
+      - name: Test hosted and local HTML in Chrome
+        run: python visualizer/test_browser.py

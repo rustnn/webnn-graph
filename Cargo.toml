@@ -6,6 +6,10 @@ rust-version = "1.97"
 license = "Apache-2.0"
 description = "Simple DSL for WebNN graphs"
 repository = "https://github.com/rustnn/webnn-graph"
+exclude = ["/docs/index.html", "/visualizer"]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(webnn_visualizer_build)'] }
 
 [lib]
 name = "webnn_graph"
@@ -38,3 +42,15 @@ tempfile = "3.8"
 [[example]]
 name = "graph_json"
 required-features = ["cli"]
+
+[workspace]
+members = ["visualizer"]
+default-members = ["."]
+
+[profile.visualizer]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"

@@ -56,6 +56,13 @@ cargo run -- emit-html examples/resnet_head.webnn > /tmp/graph.html
 
 See [examples/README.md](examples/README.md) for the SafeTensors workflow.
 
+## Visualizer
+
+Open the emitted HTML file directly or use the [hosted visualizer](https://rustnn.github.io/webnn-graph/).
+The embedded graph renders immediately. Selecting or dropping a `.webnn` file runs the Rust parser and validator
+in WebAssembly. The visualizer displays external weight references without reading the SafeTensors archive.
+Both pages load Dagre from jsDelivr and need network access for it.
+
 ## Importing ONNX models
 
 Use [onnx2webnn](https://github.com/rustnn/onnx2webnn#migrating-from-webnn-graph) to convert a model.
@@ -101,6 +108,22 @@ cargo test --no-default-features
 ```
 
 The repository keeps prose lines at or below 120 characters.
+
+### Rebuilding the visualizer
+
+Ordinary Cargo builds use the bundled parser. After changing the parser, AST, validator or
+`src/html_template.html`, regenerate `src/visualizer_parser.js` and `docs/index.html` with Python 3.
+Install `rust-src` to match the standard library paths embedded in the checked-in WASM.
+
+```bash
+rustup target add wasm32-unknown-unknown --toolchain 1.97.0
+rustup component add rust-src --toolchain 1.97.0
+npm install --prefix visualizer/target --no-save wasm-pack@0.15.2 dagre@0.8.5
+PATH="$PWD/visualizer/target/node_modules/.bin:$PATH" make visualizer
+```
+
+The hosted page uses the same HTML emitter with `examples/resnet_head.webnn`. Run
+`python3 visualizer/test_browser.py` with Playwright and Google Chrome installed to test both pages.
 
 ### Consuming local external weights
 

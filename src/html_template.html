@@ -80,6 +80,15 @@
       background: #0b5ed7;
     }
 
+    #load-error {
+      padding: 10px 20px;
+      background: #fee;
+      color: #861515;
+      white-space: pre-wrap;
+      overflow: auto;
+      max-height: 25vh;
+    }
+
     #main-container {
       display: flex;
       flex: 1;
@@ -428,6 +437,7 @@
     <button id="theme-toggle-btn" title="Toggle dark/light mode">Toggle Theme</button>
   </div>
 
+  <pre id="load-error" role="alert" hidden></pre>
   <div id="main-container">
     <div id="graph-container">
       <svg id="graph-svg">
@@ -449,168 +459,35 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/dagre@0.8.5/dist/dagre.min.js"></script>
+  <script type="application/json" id="graph-data">{{GRAPH_DATA}}</script>
   <script>
-    // Embedded graph data (replaced by Rust)
-    const GRAPH_DATA = {{GRAPH_DATA}};
+{{PARSER}}
+  </script>
+  <script>
+    let parserReady;
 
-    // ============================================================================
-    // WebNN Text Format Parser
-    // ============================================================================
-    function parseWebNNText(text) {
-      // Simple .webnn text format parser
-      const graph = {
-        version: 1,
-        name: null,
-        inputs: {},
-        consts: {},
-        nodes: [],
-        outputs: {}
-      };
-
-      const header = text.match(/^(?:\s|#[^\n]*\n)*webnn_graph\s+"((?:[^"\\]|\\.)*)"\s+v\d+\s*(?:@quantized\s*)?\{/);
-      if (!header) {
-        throw new Error('Invalid .webnn graph header.');
+    async function initParser() {
+      if (typeof WebAssembly === 'undefined' || typeof DecompressionStream === 'undefined') {
+        throw new Error('Loading .webnn files requires WebAssembly and gzip decompression support.');
       }
-      graph.name = header[1];
+      const bytes = Uint8Array.from(atob(PARSER_GZIP), c => c.charCodeAt(0));
+      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+      await wasm_bindgen({ module_or_path: await new Response(stream).arrayBuffer() });
+    }
 
-      // Parse inputs block
-      const inputsMatch = text.match(/inputs\s*{([^}]*)}/);
-      if (inputsMatch) {
-        const inputLines = inputsMatch[1].split(';').filter(l => l.trim());
-        for (const line of inputLines) {
-          const match = line.match(/(\w+)\s*:\s*(\w+)\[([^\]]+)\]/);
-          if (match) {
-            const [, name, dtype, shape] = match;
-            graph.inputs[name] = {
-              dataType: dtype.replace('f32', 'float32').replace('f16', 'float16')
-                .replace('i32', 'int32').replace('u32', 'uint32')
-                .replace('i64', 'int64').replace('u64', 'uint64')
-                .replace('i8', 'int8').replace('u8', 'uint8'),
-              shape: shape.split(',').map(s => parseInt(s.trim()))
-            };
-          }
-        }
-      }
+    async function parseGraph(text) {
+      parserReady ??= initParser().catch(error => {
+        parserReady = undefined;
+        throw error;
+      });
+      await parserReady;
+      return JSON.parse(wasm_bindgen.parse_webnn(text));
+    }
 
-      // Parse consts block
-      const constsMatch = text.match(/consts\s*{([^}]*)}/);
-      if (constsMatch) {
-        const constLines = constsMatch[1].split(';').filter(l => l.trim());
-        for (const line of constLines) {
-          // Match weights reference
-          let match = line.match(/(\w+)\s*:\s*(\w+)\[([^\]]+)\]\s*@weights\("([^"]+)"\)/);
-          if (match) {
-            const [, name, dtype, shape, ref] = match;
-            graph.consts[name] = {
-              dataType: dtype.replace('f32', 'float32').replace('f16', 'float16')
-                .replace('i32', 'int32').replace('u32', 'uint32')
-                .replace('i64', 'int64').replace('u64', 'uint64')
-                .replace('i8', 'int8').replace('u8', 'uint8'),
-              shape: shape.split(',').map(s => parseInt(s.trim())),
-              init: { kind: 'weights', ref: ref }
-            };
-            continue;
-          }
-
-          // Match scalar value
-          match = line.match(/(\w+)\s*:\s*(\w+)\[([^\]]+)\]\s*=\s*([^;]+)/);
-          if (match) {
-            const [, name, dtype, shape, value] = match;
-            graph.consts[name] = {
-              dataType: dtype.replace('f32', 'float32').replace('f16', 'float16')
-                .replace('i32', 'int32').replace('u32', 'uint32')
-                .replace('i64', 'int64').replace('u64', 'uint64')
-                .replace('i8', 'int8').replace('u8', 'uint8'),
-              shape: shape.split(',').map(s => parseInt(s.trim())),
-              init: { kind: 'scalar', value: parseFloat(value.trim()) }
-            };
-          }
-        }
-      }
-
-      // Parse nodes block
-      const nodesMatch = text.match(/nodes\s*{([^}]*)}/);
-      if (nodesMatch) {
-        const nodeLines = nodesMatch[1].split(';').filter(l => l.trim());
-        for (const line of nodeLines) {
-          // Match nodes with square brackets: [output] = op(...) or output = op(...)
-          let match = line.match(/\[?(\w+)\]?\s*=\s*(\w+)\(([^)]*)\)/);
-          if (match) {
-            const [, id, op, args] = match;
-
-            // Parse arguments - they can be inputs or key=value options
-            const parts = [];
-            let current = '';
-            let depth = 0;
-
-            // Split by comma but respect nested brackets
-            for (let i = 0; i < args.length; i++) {
-              const char = args[i];
-              if (char === '[') depth++;
-              else if (char === ']') depth--;
-              else if (char === ',' && depth === 0) {
-                parts.push(current.trim());
-                current = '';
-                continue;
-              }
-              current += char;
-            }
-            if (current.trim()) parts.push(current.trim());
-
-            const inputs = [];
-            const options = {};
-
-            for (const part of parts) {
-              if (part.includes('=')) {
-                const eqIndex = part.indexOf('=');
-                const key = part.substring(0, eqIndex).trim();
-                let value = part.substring(eqIndex + 1).trim();
-
-                // Handle different value types
-                if (value.startsWith('[') && value.endsWith(']')) {
-                  // Array value like [1, 1, 1, 1]
-                  const arrayStr = value.slice(1, -1);
-                  options[key] = arrayStr.split(',').map(v => {
-                    const num = parseFloat(v.trim());
-                    return isNaN(num) ? v.trim() : num;
-                  });
-                } else if (value.startsWith('"') && value.endsWith('"')) {
-                  // String value like "oihw"
-                  options[key] = value.slice(1, -1);
-                } else {
-                  // Numeric or boolean value
-                  const numValue = parseFloat(value);
-                  options[key] = isNaN(numValue) ? value : numValue;
-                }
-              } else if (part && !part.includes('=')) {
-                inputs.push(part);
-              }
-            }
-
-            graph.nodes.push({
-              id: id,
-              op: op,
-              inputs: inputs,
-              options: options,
-              outputs: null
-            });
-          }
-        }
-      }
-
-      // Parse outputs block
-      const outputsMatch = text.match(/outputs\s*{([^}]*)}/);
-      if (outputsMatch) {
-        const outputLines = outputsMatch[1].split(';').filter(l => l.trim());
-        for (const line of outputLines) {
-          const name = line.trim();
-          if (name) {
-            graph.outputs[name] = name;
-          }
-        }
-      }
-
-      return graph;
+    function showError(message) {
+      const error = document.getElementById('load-error');
+      error.textContent = message;
+      error.hidden = !message;
     }
 
     function formatDim(dim) {
@@ -641,6 +518,7 @@
     class FileLoader {
       constructor(onLoad) {
         this.onLoad = onLoad;
+        this.request = 0;
         this.setupEventListeners();
       }
 
@@ -676,33 +554,25 @@
 
         // File input button
         fileInput.addEventListener('change', (e) => {
-          const files = e.target.files;
-          if (files.length > 0) {
-            this.loadFile(files[0]);
-          }
+          const file = fileInput.files[0];
+          fileInput.value = '';
+          if (file) this.loadFile(file);
         });
       }
 
-      loadFile(file) {
-        const reader = new FileReader();
-
-        reader.onload = (e) => {
-          try {
-            const content = e.target.result;
-            if (!file.name.endsWith('.webnn')) {
-              throw new Error('Choose a .webnn graph file.');
-            }
-            const graphData = parseWebNNText(content);
-
-            console.log('Loaded graph:', graphData.name || 'unnamed', 'from', file.name);
-            this.onLoad(graphData);
-          } catch (error) {
-            console.error('Failed to load file:', error);
-            alert(`Error loading file: ${error.message}`);
+      async loadFile(file) {
+        const request = ++this.request;
+        try {
+          if (!file.name.endsWith('.webnn')) {
+            throw new Error('Choose a .webnn graph file.');
           }
-        };
-
-        reader.readAsText(file);
+          const graph = await parseGraph(await file.text());
+          if (request !== this.request) return;
+          this.onLoad(graph);
+          showError('');
+        } catch (error) {
+          if (request === this.request) showError(error.message);
+        }
       }
     }
 
@@ -802,14 +672,8 @@
       }
 
       render(dagreGraph) {
-        // Clear existing content
-        const existingContainer = this.svg.querySelector('#graph-container');
-        if (existingContainer) {
-          existingContainer.remove();
-        }
-
         const container = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-        container.setAttribute('id', 'graph-container');
+        container.setAttribute('id', 'graph-layer');
 
         // Render edges first (behind nodes)
         dagreGraph.edges().forEach(e => {
@@ -866,6 +730,7 @@
           container.appendChild(nodeGroup);
         });
 
+        this.svg.querySelector('#graph-layer')?.remove();
         this.svg.appendChild(container);
 
         // Auto-fit viewBox
@@ -873,7 +738,7 @@
       }
 
       fitToScreen(dagreGraph) {
-        const container = this.svg.querySelector('#graph-container');
+        const container = this.svg.querySelector('#graph-layer');
         if (!container) return;
 
         const bbox = container.getBBox();
@@ -1006,9 +871,7 @@
     // SidebarController: Node details display
     // ============================================================================
     class SidebarController {
-      constructor(ast, dagreGraph) {
-        this.ast = ast;
-        this.dagreGraph = dagreGraph;
+      constructor() {
         this.sidebar = document.getElementById('sidebar');
         this.content = document.getElementById('sidebar-content');
 
@@ -1034,52 +897,48 @@
       }
 
       showNodeDetails(nodeId) {
-        const node = this.dagreGraph.node(nodeId);
+        const node = this.dagreGraph?.node(nodeId);
         if (!node) return;
 
-        let html = `<h2>${nodeId}</h2>`;
-
-        if (node.type === 'input') {
-          html += `
-            <div class="detail-section">
-              <h3>Input</h3>
-              <p><strong>Type:</strong> <span class="type-badge">${node.dataType}</span></p>
-              <p><strong>Shape:</strong> <span class="shape-badge">[${formatShape(node.shape)}]</span></p>
-            </div>
-          `;
-        } else if (node.type === 'const') {
-          html += `
-            <div class="detail-section">
-              <h3>Constant</h3>
-              <p><strong>Type:</strong> <span class="type-badge">${node.dataType}</span></p>
-              <p><strong>Shape:</strong> <span class="shape-badge">[${formatShape(node.shape)}]</span></p>
-              <p><strong>Init:</strong></p>
-              <pre>${JSON.stringify(node.init, null, 2)}</pre>
-            </div>
-          `;
-        } else if (node.type === 'op') {
-          html += `
-            <div class="detail-section">
-              <h3>Operation: ${node.op}</h3>
-              <p><strong>Inputs:</strong></p>
-              <ul>${node.inputs.map(i => `<li>${i}</li>`).join('')}</ul>
-
-              ${Object.keys(node.options || {}).length > 0 ? `
-                <p><strong>Options:</strong></p>
-                <pre>${JSON.stringify(node.options, null, 2)}</pre>
-              ` : ''}
-            </div>
-          `;
-        } else if (node.type === 'output') {
-          html += `
-            <div class="detail-section">
-              <h3>Output</h3>
-              <p><strong>References:</strong> <code>${node.ref}</code></p>
-            </div>
-          `;
+        function add(parent, tag, text, className) {
+          const element = document.createElement(tag);
+          if (text !== undefined) element.textContent = text;
+          if (className) element.className = className;
+          parent.appendChild(element);
+          return element;
         }
 
-        this.content.innerHTML = html;
+        this.content.replaceChildren();
+        add(this.content, 'h2', nodeId);
+        const section = add(this.content, 'div', undefined, 'detail-section');
+        const field = label => {
+          const p = add(section, 'p');
+          add(p, 'strong', label + ': ');
+          return p;
+        };
+
+        if (node.type === 'input' || node.type === 'const') {
+          add(section, 'h3', node.type === 'input' ? 'Input' : 'Constant');
+          add(field('Type'), 'span', node.dataType, 'type-badge');
+          add(field('Shape'), 'span', `[${formatShape(node.shape)}]`, 'shape-badge');
+          if (node.type === 'const') {
+            field('Init');
+            add(section, 'pre', JSON.stringify(node.init, null, 2));
+          }
+        } else if (node.type === 'op') {
+          add(section, 'h3', `Operation: ${node.op}`);
+          field('Inputs');
+          const inputs = add(section, 'ul');
+          for (const input of node.inputs) add(inputs, 'li', input);
+          if (Object.keys(node.options || {}).length) {
+            field('Options');
+            add(section, 'pre', JSON.stringify(node.options, null, 2));
+          }
+        } else if (node.type === 'output') {
+          add(section, 'h3', 'Output');
+          add(field('References'), 'code', node.ref);
+        }
+
         this.sidebar.classList.add('visible');
       }
 
@@ -1178,89 +1037,36 @@
     }
 
     // ============================================================================
-    // App: Bootstrap and initialization
-    // ============================================================================
-    class App {
-      constructor(graphData) {
-        this.graphData = graphData;
-        this.interactionController = null;
-        this.sidebarController = null;
-        this.exportController = null;
-        this.fitBtnListener = null;
-      }
-
-      initialize() {
-        // Setup file loader for drag-and-drop
-        new FileLoader((graphData) => {
-          this.loadGraph(graphData);
-        });
-
-        // Setup export controller (only once)
-        if (!this.exportController) {
-          this.exportController = new ExportController();
-        }
-
-        // Load initial graph
-        if (this.graphData) {
-          this.loadGraph(this.graphData);
-        }
-      }
-
-      loadGraph(graphData) {
-        try {
-          this.graphData = graphData;
-
-          // Build Dagre graph
-          const dagreGraph = buildDagreGraph(this.graphData);
-
-          // Render graph
-          const svg = document.getElementById('graph-svg');
-          const renderer = new GraphRenderer(svg);
-          renderer.render(dagreGraph);
-
-          // Setup interaction
-          this.interactionController = new InteractionController(svg, renderer);
-
-          // Setup sidebar
-          this.sidebarController = new SidebarController(this.graphData, dagreGraph);
-
-          // Fit to screen button (remove old listener if exists)
-          const fitBtn = document.getElementById('fit-btn');
-          if (this.fitBtnListener) {
-            fitBtn.removeEventListener('click', this.fitBtnListener);
-          }
-          this.fitBtnListener = () => {
-            this.interactionController.fitToScreen();
-          };
-          fitBtn.addEventListener('click', this.fitBtnListener);
-
-          console.log('WebNN Graph Visualizer loaded successfully');
-          console.log('Graph:', this.graphData.name || 'unnamed');
-          console.log('Nodes:', dagreGraph.nodeCount());
-          console.log('Edges:', dagreGraph.edgeCount());
-        } catch (error) {
-          console.error('Failed to load graph:', error);
-          document.getElementById('graph-container').innerHTML = `
-            <div style="padding: 40px; text-align: center; color: #d32f2f;">
-              <h2>Error loading graph</h2>
-              <p>${error.message}</p>
-              <pre style="text-align: left; background: #f5f5f5; padding: 20px; border-radius: 4px; overflow: auto;">${error.stack}</pre>
-            </div>
-          `;
-        }
-      }
-    }
-
-    // ============================================================================
     // Bootstrap on page load
     // ============================================================================
     document.addEventListener('DOMContentLoaded', () => {
-      const app = new App(GRAPH_DATA);
-      app.initialize();
+      const svg = document.getElementById('graph-svg');
+      const renderer = new GraphRenderer(svg);
+      const interaction = new InteractionController(svg, renderer);
+      const sidebar = new SidebarController();
+
+      function loadGraph(graph) {
+        const layout = buildDagreGraph(graph);
+        renderer.render(layout);
+        interaction.fitToScreen();
+        sidebar.hide();
+        sidebar.dagreGraph = layout;
+      }
+
+      new FileLoader(loadGraph);
+      new ExportController();
+      document.getElementById('fit-btn').addEventListener('click', () => interaction.fitToScreen());
+      try {
+        loadGraph(JSON.parse(document.getElementById('graph-data').textContent));
+      } catch (error) {
+        showError(error.message);
+      }
     });
   </script>
   <div id="footer">
-      Check out the <a href="https://github.com/tarekziade/webnn-wg">GitHub repository</a> for more information.
+      Check out the <a href="https://github.com/rustnn/webnn-graph">GitHub repository</a> for more information.
+      &nbsp;|&nbsp;
+      Convert ONNX models with <a href="https://github.com/rustnn/onnx2webnn">onnx2webnn</a>.
   </div>
 </body>
 </html>

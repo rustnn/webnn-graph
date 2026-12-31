@@ -1,15 +1,18 @@
 use crate::ast::Graph;
 
 const HTML_TEMPLATE: &str = include_str!("html_template.html");
+const PARSER: &str = include_str!("visualizer_parser.js");
 
-/// Emit a standalone HTML visualizer for the graph
+/// Embed the graph and the WASM file loader in HTML. Dagre loads from a CDN.
 pub fn emit_html(graph: &Graph) -> String {
-    let json = serde_json::to_string(graph).unwrap();
+    // Escape all HTML tag openers, including mixed-case closing script tags.
+    let json = serde_json::to_string(graph)
+        .unwrap()
+        .replace('<', "\\u003c");
 
-    // Escape closing script tags to prevent injection
-    let escaped = json.replace("</script>", "<\\/script>");
-
-    HTML_TEMPLATE.replace("{{GRAPH_DATA}}", &escaped)
+    HTML_TEMPLATE
+        .replace("{{PARSER}}", PARSER)
+        .replace("{{GRAPH_DATA}}", &json)
 }
 
 #[cfg(test)]
@@ -33,7 +36,9 @@ mod tests {
 
         assert!(html.contains("<!DOCTYPE html>"));
         assert!(html.contains("WebNN Graph Visualizer"));
-        assert!(html.contains("const GRAPH_DATA = "));
+        assert!(html.contains(r#"id="graph-data""#));
+        assert!(html.contains("const PARSER_GZIP = "));
+        assert!(!html.contains("{{PARSER}}"));
         assert!(html.contains("\"name\":\"test\""));
     }
 
@@ -47,12 +52,12 @@ mod tests {
     #[test]
     fn test_json_escaping() {
         let mut g = Graph::new();
-        g.name = Some("test</script><script>alert('xss')".to_string());
+        g.name = Some("test</ScRiPt><script>alert('xss')".to_string());
         let html = emit_html(&g);
 
         // Should not contain unescaped closing script tag
-        assert!(!html.contains("</script><script>alert"));
+        assert!(!html.contains("</ScRiPt><script>alert"));
         // Should contain escaped version
-        assert!(html.contains("<\\/script>"));
+        assert!(html.contains(r"\u003c/ScRiPt>\u003cscript>alert"));
     }
 }

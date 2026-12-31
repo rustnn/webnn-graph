@@ -1,0 +1,3 @@
+src/visualizer_parser.js text eol=lf linguist-generated=true
+docs/index.html text eol=lf linguist-generated=true
+src/html_template.html text eol=lf
