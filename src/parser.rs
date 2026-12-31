@@ -1,6 +1,5 @@
 use crate::ast::{
-    new_graph_json, ConstDecl, ConstInit, DataType, Dimension, DynamicDimension, GraphJson, Node,
-    OperandDesc,
+    ConstDecl, ConstInit, DataType, Dimension, DynamicDimension, Graph, Node, OperandDesc,
 };
 use pest::iterators::Pair;
 use pest::Parser;
@@ -33,13 +32,13 @@ impl From<pest::error::Error<Rule>> for ParseError {
 
 type ParsedExpr = (String, Vec<String>, Map<String, Value>, Option<Vec<String>>);
 
-pub fn parse_wg_text(input: &str) -> Result<GraphJson, ParseError> {
+pub fn parse_wg_text(input: &str) -> Result<Graph, ParseError> {
     let mut pairs = WGParser::parse(Rule::file, input)?;
     let file = pairs
         .next()
         .ok_or_else(|| ParseError::Internal("missing file".into()))?;
 
-    let mut g = new_graph_json();
+    let mut g = Graph::new();
     let mut nodes: Vec<Node> = Vec::new();
 
     for p in file.into_inner() {
@@ -499,7 +498,6 @@ webnn_graph "test" v1 {
 }
 "#;
         let graph = parse_wg_text(input).unwrap();
-        assert_eq!(graph.format, "webnn-graph-json");
         assert_eq!(graph.version, 1);
         assert_eq!(graph.inputs.len(), 1);
         assert_eq!(graph.consts.len(), 1);

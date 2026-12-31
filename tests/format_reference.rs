@@ -4,7 +4,7 @@ use webnn_graph::parser::parse_wg_text;
 use webnn_graph::serialize::{serialize_graph_to_wg_text, SerializeOptions};
 
 #[test]
-fn format_reference_round_trips_through_graph_json() {
+fn format_reference_round_trips_through_ast() {
     let path = format!(
         "{}/examples/format_reference.webnn",
         env!("CARGO_MANIFEST_DIR")
@@ -23,7 +23,12 @@ fn format_reference_round_trips_through_graph_json() {
         Some(&["left".into(), "right".into()][..])
     );
 
-    let serialized = serialize_graph_to_wg_text(&parsed, SerializeOptions::default())
+    let dump = serde_json::to_value(&parsed).unwrap();
+    assert!(dump.get("format").is_none());
+    let restored: webnn_graph::ast::Graph = serde_json::from_value(dump.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&restored).unwrap(), dump);
+
+    let serialized = serialize_graph_to_wg_text(&restored, SerializeOptions::default())
         .expect("serialize format reference example");
     let reparsed = parse_wg_text(&serialized).expect("reparse serialized format reference example");
 

@@ -459,7 +459,6 @@
     function parseWebNNText(text) {
       // Simple .webnn text format parser
       const graph = {
-        format: 'webnn-graph-json',
         version: 1,
         name: null,
         inputs: {},
@@ -708,15 +707,15 @@
     }
 
     // ============================================================================
-    // GraphParser: Convert GraphJson to Dagre graph structure
+    // Convert the AST to a Dagre graph
     // ============================================================================
-    function buildDagreGraph(graphJson) {
+    function buildDagreGraph(ast) {
       const g = new dagre.graphlib.Graph();
       g.setGraph({ rankdir: 'TB', nodesep: 50, ranksep: 80 });
       g.setDefaultEdgeLabel(() => ({}));
 
       // Add input nodes
-      for (const [name, desc] of Object.entries(graphJson.inputs || {})) {
+      for (const [name, desc] of Object.entries(ast.inputs || {})) {
         g.setNode(name, {
           label: name,
           type: 'input',
@@ -728,7 +727,7 @@
       }
 
       // Add const nodes
-      for (const [name, constDecl] of Object.entries(graphJson.consts || {})) {
+      for (const [name, constDecl] of Object.entries(ast.consts || {})) {
         g.setNode(name, {
           label: name,
           type: 'const',
@@ -741,7 +740,7 @@
       }
 
       // Add operation nodes and edges
-      for (const node of graphJson.nodes || []) {
+      for (const node of ast.nodes || []) {
         const outputs = node.outputs || [node.id];
 
         for (const outId of outputs) {
@@ -766,7 +765,7 @@
       }
 
       // Add output nodes
-      for (const [outName, ref] of Object.entries(graphJson.outputs || {})) {
+      for (const [outName, ref] of Object.entries(ast.outputs || {})) {
         const outputNodeId = `__output_${outName}`;
         g.setNode(outputNodeId, {
           label: `OUTPUT\n${outName}`,
@@ -1007,8 +1006,8 @@
     // SidebarController: Node details display
     // ============================================================================
     class SidebarController {
-      constructor(graphJson, dagreGraph) {
-        this.graphJson = graphJson;
+      constructor(ast, dagreGraph) {
+        this.ast = ast;
         this.dagreGraph = dagreGraph;
         this.sidebar = document.getElementById('sidebar');
         this.content = document.getElementById('sidebar-content');

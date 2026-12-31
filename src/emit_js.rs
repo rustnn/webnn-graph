@@ -1,4 +1,4 @@
-use crate::ast::{DataType, Dimension, GraphJson};
+use crate::ast::{DataType, Dimension, Graph};
 
 fn dt_to_js(dt: &DataType) -> &'static str {
     match dt {
@@ -72,7 +72,7 @@ pub fn emit_weights_loader_js() -> &'static str {
     include_str!("weights_loader.js")
 }
 
-pub fn emit_builder_js(g: &GraphJson) -> String {
+pub fn emit_builder_js(g: &Graph) -> String {
     let mut s = String::new();
     s.push_str("/**\n");
     s.push_str(" * Build a WebNN MLGraph from the graph definition\n");
@@ -216,9 +216,7 @@ pub fn emit_builder_js(g: &GraphJson) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ast::{
-        new_graph_json, to_dimension_vector, ConstDecl, ConstInit, DataType, Node, OperandDesc,
-    };
+    use crate::ast::{to_dimension_vector, ConstDecl, ConstInit, DataType, Node, OperandDesc};
 
     #[test]
     fn test_dt_to_js() {
@@ -236,7 +234,7 @@ mod tests {
 
     #[test]
     fn test_emit_simple_graph() {
-        let mut g = new_graph_json();
+        let mut g = Graph::new();
         g.inputs.insert(
             "x".to_string(),
             OperandDesc {
@@ -265,7 +263,7 @@ mod tests {
 
     #[test]
     fn test_emit_with_weights() {
-        let mut g = new_graph_json();
+        let mut g = Graph::new();
         g.inputs.insert(
             "x".to_string(),
             OperandDesc {
@@ -301,7 +299,7 @@ mod tests {
 
     #[test]
     fn test_emit_with_scalar() {
-        let mut g = new_graph_json();
+        let mut g = Graph::new();
         g.inputs.insert(
             "x".to_string(),
             OperandDesc {
@@ -334,7 +332,7 @@ mod tests {
 
     #[test]
     fn test_emit_with_inline_bytes() {
-        let mut g = new_graph_json();
+        let mut g = Graph::new();
         g.consts.insert(
             "data".to_string(),
             ConstDecl {
@@ -353,7 +351,7 @@ mod tests {
 
     #[test]
     fn test_softmax_axis_precedes_options() {
-        let mut g = new_graph_json();
+        let mut g = Graph::new();
         g.inputs.insert(
             "x".to_string(),
             OperandDesc {
@@ -380,7 +378,7 @@ mod tests {
 
     #[test]
     fn test_emit_cast_normalizes_dtype_option() {
-        let mut g = new_graph_json();
+        let mut g = Graph::new();
         g.inputs.insert(
             "x".to_string(),
             OperandDesc {
@@ -404,7 +402,7 @@ mod tests {
 
     #[test]
     fn test_emit_constant_node_uses_atob_decode() {
-        let mut g = new_graph_json();
+        let mut g = Graph::new();
         let mut options = serde_json::Map::new();
         options.insert("dataType".to_string(), serde_json::json!("Float32"));
         options.insert("shape".to_string(), serde_json::json!([1]));
@@ -425,7 +423,7 @@ mod tests {
 
     #[test]
     fn test_emit_with_multi_outputs() {
-        let mut g = new_graph_json();
+        let mut g = Graph::new();
         g.inputs.insert(
             "x".to_string(),
             OperandDesc {
@@ -451,7 +449,7 @@ mod tests {
 
     #[test]
     fn test_emit_multiple_inputs_outputs() {
-        let mut g = new_graph_json();
+        let mut g = Graph::new();
         g.inputs.insert(
             "x".to_string(),
             OperandDesc {

@@ -12,7 +12,7 @@ use safetensors::tensor::{Dtype as StDtype, TensorView};
 use safetensors::SafeTensors;
 use thiserror::Error;
 
-use crate::ast::{ConstInit, DataType as AstDataType, GraphJson};
+use crate::ast::{ConstInit, DataType as AstDataType, Graph};
 
 /// Default SafeTensors archive basename when not using a stem-prefixed `*.safetensors` file.
 pub const DEFAULT_PATH_SAFETENSORS: &str = "model.safetensors";
@@ -21,7 +21,7 @@ pub const PACKED_4BIT_METADATA_KEY: &str = "rustnn.webnn.packed4";
 /// Current version of the packed logical Int4/Uint4 storage extension.
 pub const PACKED_4BIT_METADATA_VERSION: &str = "1";
 
-/// Failure while resolving external weights for a [`GraphJson`].
+/// Failure while resolving external weights for a [`Graph`].
 #[derive(Debug, Error)]
 pub enum WeightResolveError {
     /// Could not read a required file from disk.
@@ -39,7 +39,7 @@ pub enum WeightResolveError {
     Missing(String),
 }
 
-/// Failure while writing a SafeTensors archive for a [`GraphJson`].
+/// Failure while writing a SafeTensors archive for a [`Graph`].
 #[derive(Debug, Error)]
 pub enum WeightWriteError {
     /// The graph declarations or supplied tensor bytes are inconsistent.
@@ -63,8 +63,8 @@ pub enum WeightWriteError {
 
 static TEMP_FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
-fn graph_has_external_weight_refs(graph_json: &GraphJson) -> bool {
-    graph_json
+fn graph_has_external_weight_refs(graph: &Graph) -> bool {
+    graph
         .consts
         .values()
         .any(|c| matches!(c.init, ConstInit::Weights { .. }))
@@ -234,7 +234,7 @@ fn read_archive_header(
 /// Resolve an in-memory SafeTensors archive, for example after a browser fetch.
 /// Graphs without external references do not require an archive.
 pub fn resolve_external_weights_from_bytes(
-    graph: &mut GraphJson,
+    graph: &mut Graph,
     bytes: &[u8],
 ) -> Result<(), WeightResolveError> {
     if !graph_has_external_weight_refs(graph) {
@@ -250,7 +250,7 @@ pub fn resolve_external_weights_from_bytes(
 }
 
 fn inline_weights_from_safetensors(
-    graph: &mut GraphJson,
+    graph: &mut Graph,
     path: &Path,
     consumer: Option<&mut WeightConsumer<'_>>,
 ) -> Result<(), WeightResolveError> {
@@ -264,7 +264,7 @@ fn inline_weights_from_safetensors(
 }
 
 fn resolve_archive(
-    graph_json: &mut GraphJson,
+    graph: &mut Graph,
     mut archive: impl Read + Seek,
     len: u64,
     safetensors_path: &Path,
@@ -272,7 +272,7 @@ fn resolve_archive(
 ) -> Result<(), WeightResolveError> {
     let (data_start, st) = read_archive_header(&mut archive, len, safetensors_path)?;
     let sanitized_map = safetensors_sanitized_name_map(&st)?;
-    let has_packed_refs = graph_json.consts.values().any(|decl| {
+    let has_packed_refs = graph.consts.values().any(|decl| {
         matches!(decl.data_type, AstDataType::Int4 | AstDataType::Uint4)
             && matches!(decl.init, ConstInit::Weights { .. })
     });
@@ -280,7 +280,7 @@ fn resolve_archive(
         validate_packed4_marker(&st, safetensors_path)?;
     }
 
-    for (const_name, const_decl) in graph_json.consts.iter_mut() {
+    for (const_name, const_decl) in graph.consts.iter_mut() {
         let ConstInit::Weights { r#ref } = &const_decl.init else {
             continue;
         };
@@ -418,11 +418,11 @@ type WeightConsumer<'a> =
 /// graph or absolute), or discover `<stem>.safetensors` then `model.safetensors`.
 /// Graphs without references skip filesystem access.
 pub fn resolve_external_weights(
-    graph_json: &mut GraphJson,
+    graph: &mut Graph,
     graph_path: &Path,
     weights_path: Option<&str>,
 ) -> Result<(), WeightResolveError> {
-    resolve_external_weights_impl(graph_json, graph_path, weights_path, None)
+    resolve_external_weights_impl(graph, graph_path, weights_path, None)
 }
 
 /// Resolve one external tensor at a time through a consuming sink. The returned
@@ -430,21 +430,21 @@ pub fn resolve_external_weights(
 /// an empty vector only when it retains equivalent external storage separately;
 /// that graph is then metadata for that consumer, not a standalone resolved AST.
 pub fn resolve_external_weights_with_consumer(
-    graph_json: &mut GraphJson,
+    graph: &mut Graph,
     graph_path: &Path,
     weights_path: Option<&str>,
     consumer: &mut WeightConsumer<'_>,
 ) -> Result<(), WeightResolveError> {
-    resolve_external_weights_impl(graph_json, graph_path, weights_path, Some(consumer))
+    resolve_external_weights_impl(graph, graph_path, weights_path, Some(consumer))
 }
 
 fn resolve_external_weights_impl(
-    graph_json: &mut GraphJson,
+    graph: &mut Graph,
     graph_path: &Path,
     weights_path: Option<&str>,
     consumer: Option<&mut WeightConsumer<'_>>,
 ) -> Result<(), WeightResolveError> {
-    if !graph_has_external_weight_refs(graph_json) {
+    if !graph_has_external_weight_refs(graph) {
         return Ok(());
     }
     let exists = |path: &Path| {
@@ -483,7 +483,7 @@ fn resolve_external_weights_impl(
             )));
         }
     };
-    inline_weights_from_safetensors(graph_json, &path, consumer)
+    inline_weights_from_safetensors(graph, &path, consumer)
 }
 
 fn temporary_archive_path(path: &Path) -> PathBuf {
@@ -495,12 +495,12 @@ fn temporary_archive_path(path: &Path) -> PathBuf {
     path.with_file_name(format!(".{name}.{}.{}.tmp", std::process::id(), sequence))
 }
 
-/// Writes all external constants declared by `graph_json` to one SafeTensors archive.
+/// Writes all external constants declared by `graph` to one SafeTensors archive.
 ///
 /// `external_weights` is keyed by each [`ConstInit::Weights`] reference. Logical Int4 and Uint4
 /// payloads remain packed low-nibble-first and are stored as one-dimensional U8 tensors.
 pub fn write_external_weights_safetensors(
-    graph_json: &GraphJson,
+    graph: &Graph,
     external_weights: &HashMap<String, &[u8]>,
     destination: &Path,
 ) -> Result<(), WeightWriteError> {
@@ -511,7 +511,7 @@ pub fn write_external_weights_safetensors(
         )));
     }
     let mut declarations: BTreeMap<&str, (&AstDataType, &[u32])> = BTreeMap::new();
-    for (constant_name, declaration) in &graph_json.consts {
+    for (constant_name, declaration) in &graph.consts {
         let ConstInit::Weights { r#ref } = &declaration.init else {
             continue;
         };
@@ -625,26 +625,10 @@ mod tests {
         let graph_path = temp_dir.path().join("model.webnn");
         let st_path = temp_dir.path().join("custom.safetensors");
 
-        let graph_content = r#"{
-            "format": "webnn-graph-json",
-            "version": 1,
-            "inputs": { "x": { "dataType": "float32", "shape": [2] } },
-            "consts": {
-                "weight": {
-                    "dataType": "float32",
-                    "shape": [2],
-                    "init": { "kind": "weights", "ref": "weight" }
-                }
-            },
-            "nodes": [],
-            "outputs": { "y": "x" }
-        }"#;
-
         let tensor_bytes: Vec<u8> = vec![0x00, 0x00, 0x80, 0x3f, 0x00, 0x00, 0x00, 0x40];
-        std::fs::write(&graph_path, graph_content).unwrap();
         write_safetensors_f32(&st_path, "weight", vec![2], &tensor_bytes);
 
-        let mut graph: GraphJson = serde_json::from_str(graph_content).unwrap();
+        let mut graph = external_graph(vec![("weight", AstDataType::Float32, vec![2], "weight")]);
         resolve_external_weights(&mut graph, &graph_path, Some("custom.safetensors")).unwrap();
         match &graph.consts["weight"].init {
             ConstInit::InlineBytes { bytes } => assert_eq!(bytes, &tensor_bytes),
@@ -658,26 +642,10 @@ mod tests {
         let graph_path = temp_dir.path().join("model.webnn");
         let st_path = temp_dir.path().join(DEFAULT_PATH_SAFETENSORS);
 
-        let graph_content = r#"{
-            "format": "webnn-graph-json",
-            "version": 1,
-            "inputs": { "x": { "dataType": "float32", "shape": [2] } },
-            "consts": {
-                "weight": {
-                    "dataType": "float32",
-                    "shape": [2],
-                    "init": { "kind": "weights", "ref": "weight" }
-                }
-            },
-            "nodes": [],
-            "outputs": { "y": "x" }
-        }"#;
-
         let tensor_bytes: Vec<u8> = vec![0x00, 0x00, 0x80, 0x3f, 0x00, 0x00, 0x00, 0x40];
-        std::fs::write(&graph_path, graph_content).unwrap();
         write_safetensors_f32(&st_path, "weight", vec![2], &tensor_bytes);
 
-        let mut graph: GraphJson = serde_json::from_str(graph_content).unwrap();
+        let mut graph = external_graph(vec![("weight", AstDataType::Float32, vec![2], "weight")]);
         resolve_external_weights(&mut graph, &graph_path, None).unwrap();
         match &graph.consts["weight"].init {
             ConstInit::InlineBytes { bytes } => assert_eq!(bytes, &tensor_bytes),
@@ -712,7 +680,7 @@ mod tests {
         }
         fs::write(path.with_extension("safetensors"), b"broken").unwrap();
         assert!(resolve_external_weights(&mut graph, &path, None).is_err());
-        let mut inline = crate::ast::new_graph_json();
+        let mut inline = Graph::new();
         resolve_external_weights(&mut inline, &path, None).unwrap();
         resolve_external_weights_from_bytes(&mut inline, b"broken").unwrap();
     }
@@ -750,29 +718,13 @@ mod tests {
         let graph_path = temp_dir.path().join("model.webnn");
         let st_path = temp_dir.path().join(DEFAULT_PATH_SAFETENSORS);
 
-        let graph_content = r#"{
-            "format": "webnn-graph-json",
-            "version": 1,
-            "inputs": { "x": { "dataType": "float32", "shape": [2] } },
-            "consts": {
-                "weight": {
-                    "dataType": "float32",
-                    "shape": [2],
-                    "init": { "kind": "weights", "ref": "weight" }
-                }
-            },
-            "nodes": [],
-            "outputs": { "y": "x" }
-        }"#;
-
         let mut bf16_bytes = Vec::new();
         bf16_bytes.extend_from_slice(&bf16::from_f32(1.0f32).to_bits().to_le_bytes());
         bf16_bytes.extend_from_slice(&bf16::from_f32(2.0f32).to_bits().to_le_bytes());
 
-        std::fs::write(&graph_path, graph_content).unwrap();
         write_safetensors_bf16(&st_path, "weight", vec![2], &bf16_bytes);
 
-        let mut graph: GraphJson = serde_json::from_str(graph_content).unwrap();
+        let mut graph = external_graph(vec![("weight", AstDataType::Float32, vec![2], "weight")]);
         resolve_external_weights(&mut graph, &graph_path, None).unwrap();
 
         let expected: Vec<u8> = [1.0f32, 2.0f32]
@@ -785,8 +737,8 @@ mod tests {
         }
     }
 
-    fn external_graph(constants: Vec<(&str, AstDataType, Vec<u32>, &str)>) -> GraphJson {
-        let mut graph = crate::ast::new_graph_json();
+    fn external_graph(constants: Vec<(&str, AstDataType, Vec<u32>, &str)>) -> Graph {
+        let mut graph = Graph::new();
         for (name, data_type, shape, weight_ref) in constants {
             graph.consts.insert(
                 name.to_string(),
@@ -1125,7 +1077,7 @@ mod tests {
 
     /// Resolves `original` with and without a sink and checks that the sink is called once per
     /// constant with the bytes the plain resolution inlines.
-    fn assert_sink_receives_inline_bytes(original: &GraphJson, path: &Path) {
+    fn assert_sink_receives_inline_bytes(original: &Graph, path: &Path) {
         let mut inline = original.clone();
         resolve_external_weights(&mut inline, path, None).unwrap();
         let mut memory = original.clone();

@@ -451,7 +451,7 @@
   <script src="https://cdn.jsdelivr.net/npm/dagre@0.8.5/dist/dagre.min.js"></script>
   <script>
     // Embedded graph data (replaced by Rust)
-    const GRAPH_DATA = {"format":"webnn-graph-json","version":1,"name":"resnet_head","inputs":{"x":{"dataType":"float32","shape":[1,2048]}},"consts":{"W":{"dataType":"float32","shape":[2048,1000],"init":{"kind":"weights","ref":"W"}},"b":{"dataType":"float32","shape":[1000],"init":{"kind":"weights","ref":"b"}}},"nodes":[{"id":"logits0","op":"matmul","inputs":["x","W"],"options":{},"outputs":null},{"id":"logits","op":"add","inputs":["logits0","b"],"options":{},"outputs":null},{"id":"probs","op":"softmax","inputs":["logits"],"options":{"axis":1},"outputs":null}],"outputs":{"probs":"probs"}};
+    const GRAPH_DATA = {"version":1,"name":"resnet_head","inputs":{"x":{"dataType":"float32","shape":[1,2048]}},"consts":{"W":{"dataType":"float32","shape":[2048,1000],"init":{"kind":"weights","ref":"W"}},"b":{"dataType":"float32","shape":[1000],"init":{"kind":"weights","ref":"b"}}},"nodes":[{"id":"logits0","op":"matmul","inputs":["x","W"],"options":{},"outputs":null},{"id":"logits","op":"add","inputs":["logits0","b"],"options":{},"outputs":null},{"id":"probs","op":"softmax","inputs":["logits"],"options":{"axis":1},"outputs":null}],"outputs":{"probs":"probs"}};
 
     // ============================================================================
     // WebNN Text Format Parser
@@ -459,7 +459,6 @@
     function parseWebNNText(text) {
       // Simple .webnn text format parser
       const graph = {
-        format: 'webnn-graph-json',
         version: 1,
         name: null,
         inputs: {},
@@ -686,15 +685,15 @@
     }
 
     // ============================================================================
-    // GraphParser: Convert GraphJson to Dagre graph structure
+    // Convert the AST to a Dagre graph
     // ============================================================================
-    function buildDagreGraph(graphJson) {
+    function buildDagreGraph(ast) {
       const g = new dagre.graphlib.Graph();
       g.setGraph({ rankdir: 'TB', nodesep: 50, ranksep: 80 });
       g.setDefaultEdgeLabel(() => ({}));
 
       // Add input nodes
-      for (const [name, desc] of Object.entries(graphJson.inputs || {})) {
+      for (const [name, desc] of Object.entries(ast.inputs || {})) {
         g.setNode(name, {
           label: name,
           type: 'input',
@@ -706,7 +705,7 @@
       }
 
       // Add const nodes
-      for (const [name, constDecl] of Object.entries(graphJson.consts || {})) {
+      for (const [name, constDecl] of Object.entries(ast.consts || {})) {
         g.setNode(name, {
           label: name,
           type: 'const',
@@ -719,7 +718,7 @@
       }
 
       // Add operation nodes and edges
-      for (const node of graphJson.nodes || []) {
+      for (const node of ast.nodes || []) {
         const outputs = node.outputs || [node.id];
 
         for (const outId of outputs) {
@@ -744,7 +743,7 @@
       }
 
       // Add output nodes
-      for (const [outName, ref] of Object.entries(graphJson.outputs || {})) {
+      for (const [outName, ref] of Object.entries(ast.outputs || {})) {
         const outputNodeId = `__output_${outName}`;
         g.setNode(outputNodeId, {
           label: `OUTPUT\n${outName}`,
@@ -985,8 +984,8 @@
     // SidebarController: Node details display
     // ============================================================================
     class SidebarController {
-      constructor(graphJson, dagreGraph) {
-        this.graphJson = graphJson;
+      constructor(ast, dagreGraph) {
+        this.ast = ast;
         this.dagreGraph = dagreGraph;
         this.sidebar = document.getElementById('sidebar');
         this.content = document.getElementById('sidebar-content');
