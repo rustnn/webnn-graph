@@ -89,11 +89,8 @@
         </div>
 
         <h2>How It Works</h2>
-        <pre><code>// 1. Load weights from binary file
-const weights = await WeightsFile.load(
-    'resnet_head.weights',
-    'resnet_head.manifest.json'
-);
+        <pre><code>// 1. Load the SafeTensors archive
+const weights = await WeightsFile.load('resnet_head.safetensors');
 
 // 2. Build the graph (one-time setup)
 const context = await navigator.ml.createContext();
@@ -101,15 +98,19 @@ const graph = await buildGraph(context, weights);
 
 // 3. Run with different inputs (reusable!)
 const input = new Float32Array(2048).fill(0.1);
-const outputs = await context.compute(graph, { x: input });
-const probs = outputs.probs;</code></pre>
+const x = await context.createTensor({dataType: 'float32', shape: [1, 2048], writable: true});
+const probs = await context.createTensor({dataType: 'float32', shape: [1, 1000], readable: true});
+context.writeTensor(x, input);
+context.dispatch(graph, {x}, {probs});
+const result = new Float32Array(await context.readTensor(probs));</code></pre>
     </div>
 
     <script type="module">
-        import { WeightsFile, buildGraph } from './buildGraph.js';
+        import { WeightsFile, buildGraph } from './resnet_head.js';
 
         let graph = null;
         let context = null;
+        let x, probs;
 
         window.loadGraphAndWeights = async function() {
             const statusDiv = document.getElementById('status');
@@ -127,10 +128,7 @@ const probs = outputs.probs;</code></pre>
                 }
 
                 // Load weights
-                const weights = await WeightsFile.load(
-                    'resnet_head.weights',
-                    'resnet_head.manifest.json'
-                );
+                const weights = await WeightsFile.load('resnet_head.safetensors');
                 statusDiv.textContent = 'Weights loaded. Creating WebNN context...';
 
                 // Create context and build graph
@@ -138,6 +136,8 @@ const probs = outputs.probs;</code></pre>
                 statusDiv.textContent = 'Building graph...';
 
                 graph = await buildGraph(context, weights);
+                x = await context.createTensor({dataType: 'float32', shape: [1, 2048], writable: true});
+                probs = await context.createTensor({dataType: 'float32', shape: [1, 1000], readable: true});
 
                 statusDiv.className = 'status';
                 statusDiv.innerHTML = '<strong>✓ Success!</strong> Graph built and ready. ' +
@@ -170,12 +170,10 @@ const probs = outputs.probs;</code></pre>
 
                 // Run inference (reusing the same graph!)
                 const startTime = performance.now();
-                const outputs = await context.compute(graph, { x: input });
+                context.writeTensor(x, input);
+                context.dispatch(graph, {x}, {probs});
+                const probsArray = new Float32Array(await context.readTensor(probs));
                 const inferenceTime = (performance.now() - startTime).toFixed(2);
-
-                // Get results
-                const probs = outputs.probs;
-                const probsArray = await probs.read();
 
                 // Find top 5 predictions
                 const indexed = Array.from(probsArray).map((p, i) => ({idx: i, prob: p}));

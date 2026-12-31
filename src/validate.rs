@@ -2,8 +2,7 @@ use std::collections::BTreeSet;
 
 use thiserror::Error;
 
-use crate::ast::{ConstInit, GraphJson};
-use crate::weights::{dtype_size, numel, WeightsManifest};
+use crate::ast::GraphJson;
 
 #[derive(Debug, Error)]
 pub enum ValidateError {
@@ -21,19 +20,6 @@ pub enum ValidateError {
 
     #[error("output '{out}' references unknown value '{ref_}'")]
     BadOutputRef { out: String, ref_: String },
-
-    #[error("missing weights manifest entry for const ref '{0}'")]
-    MissingWeight(String),
-
-    #[error("weights type/shape mismatch for '{ref_}'")]
-    WeightMismatch { ref_: String },
-
-    #[error("weights byteLength mismatch for '{ref_}': expected {expected} got {got}")]
-    WeightByteLengthMismatch {
-        ref_: String,
-        expected: u64,
-        got: u64,
-    },
 }
 
 pub fn validate_graph(g: &GraphJson) -> Result<(), ValidateError> {
@@ -80,40 +66,10 @@ pub fn validate_graph(g: &GraphJson) -> Result<(), ValidateError> {
     Ok(())
 }
 
-pub fn validate_weights(g: &GraphJson, m: &WeightsManifest) -> Result<(), ValidateError> {
-    for c in g.consts.values() {
-        if let ConstInit::Weights { r#ref } = &c.init {
-            let entry = m
-                .tensors
-                .get(r#ref)
-                .ok_or_else(|| ValidateError::MissingWeight(r#ref.clone()))?;
-
-            if entry.data_type != c.data_type || entry.shape != c.shape {
-                return Err(ValidateError::WeightMismatch {
-                    ref_: r#ref.clone(),
-                });
-            }
-
-            let expected = dtype_size(&c.data_type) * numel(&c.shape);
-            if entry.byte_length != expected {
-                return Err(ValidateError::WeightByteLengthMismatch {
-                    ref_: r#ref.clone(),
-                    expected,
-                    got: entry.byte_length,
-                });
-            }
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ast::{new_graph_json, to_dimension_vector, ConstDecl, DataType, Node, OperandDesc};
-    use crate::weights::TensorEntry;
-    use std::collections::BTreeMap;
-
+    use crate::ast::{new_graph_json, to_dimension_vector, DataType, Node, OperandDesc};
     #[test]
     fn test_validate_graph_success() {
         let mut g = new_graph_json();
@@ -221,167 +177,5 @@ mod tests {
 
         let result = validate_graph(&g);
         assert!(matches!(result, Err(ValidateError::BadOutputRef { .. })));
-    }
-
-    #[test]
-    fn test_validate_weights_success() {
-        let mut g = new_graph_json();
-        g.consts.insert(
-            "W".to_string(),
-            ConstDecl {
-                data_type: DataType::Float32,
-                shape: vec![10, 5],
-                init: ConstInit::Weights {
-                    r#ref: "W".to_string(),
-                },
-            },
-        );
-        g.outputs.insert("x".to_string(), "x".to_string());
-
-        let mut manifest = WeightsManifest {
-            format: "wg-weights-manifest".to_string(),
-            version: 1,
-            endianness: "little".to_string(),
-            tensors: BTreeMap::new(),
-        };
-        manifest.tensors.insert(
-            "W".to_string(),
-            TensorEntry {
-                data_type: DataType::Float32,
-                shape: vec![10, 5],
-                byte_offset: 0,
-                byte_length: 200, // 10 * 5 * 4 bytes
-                layout: None,
-            },
-        );
-
-        assert!(validate_weights(&g, &manifest).is_ok());
-    }
-
-    #[test]
-    fn test_validate_weights_missing_weight() {
-        let mut g = new_graph_json();
-        g.consts.insert(
-            "W".to_string(),
-            ConstDecl {
-                data_type: DataType::Float32,
-                shape: vec![10, 5],
-                init: ConstInit::Weights {
-                    r#ref: "W".to_string(),
-                },
-            },
-        );
-        g.outputs.insert("x".to_string(), "x".to_string());
-
-        let manifest = WeightsManifest {
-            format: "wg-weights-manifest".to_string(),
-            version: 1,
-            endianness: "little".to_string(),
-            tensors: BTreeMap::new(),
-        };
-
-        let result = validate_weights(&g, &manifest);
-        assert!(matches!(result, Err(ValidateError::MissingWeight(_))));
-    }
-
-    #[test]
-    fn test_validate_weights_type_mismatch() {
-        let mut g = new_graph_json();
-        g.consts.insert(
-            "W".to_string(),
-            ConstDecl {
-                data_type: DataType::Float32,
-                shape: vec![10, 5],
-                init: ConstInit::Weights {
-                    r#ref: "W".to_string(),
-                },
-            },
-        );
-        g.outputs.insert("x".to_string(), "x".to_string());
-
-        let mut manifest = WeightsManifest {
-            format: "wg-weights-manifest".to_string(),
-            version: 1,
-            endianness: "little".to_string(),
-            tensors: BTreeMap::new(),
-        };
-        manifest.tensors.insert(
-            "W".to_string(),
-            TensorEntry {
-                data_type: DataType::Float16, // Mismatched type
-                shape: vec![10, 5],
-                byte_offset: 0,
-                byte_length: 100,
-                layout: None,
-            },
-        );
-
-        let result = validate_weights(&g, &manifest);
-        assert!(matches!(result, Err(ValidateError::WeightMismatch { .. })));
-    }
-
-    #[test]
-    fn test_validate_weights_byte_length_mismatch() {
-        let mut g = new_graph_json();
-        g.consts.insert(
-            "W".to_string(),
-            ConstDecl {
-                data_type: DataType::Float32,
-                shape: vec![10, 5],
-                init: ConstInit::Weights {
-                    r#ref: "W".to_string(),
-                },
-            },
-        );
-        g.outputs.insert("x".to_string(), "x".to_string());
-
-        let mut manifest = WeightsManifest {
-            format: "wg-weights-manifest".to_string(),
-            version: 1,
-            endianness: "little".to_string(),
-            tensors: BTreeMap::new(),
-        };
-        manifest.tensors.insert(
-            "W".to_string(),
-            TensorEntry {
-                data_type: DataType::Float32,
-                shape: vec![10, 5],
-                byte_offset: 0,
-                byte_length: 100, // Wrong: should be 200
-                layout: None,
-            },
-        );
-
-        let result = validate_weights(&g, &manifest);
-        assert!(matches!(
-            result,
-            Err(ValidateError::WeightByteLengthMismatch { .. })
-        ));
-    }
-
-    #[test]
-    fn test_validate_weights_scalar_init_skipped() {
-        let mut g = new_graph_json();
-        g.consts.insert(
-            "scale".to_string(),
-            ConstDecl {
-                data_type: DataType::Float32,
-                shape: vec![1],
-                init: ConstInit::Scalar {
-                    value: serde_json::json!(1.0),
-                },
-            },
-        );
-        g.outputs.insert("x".to_string(), "x".to_string());
-
-        let manifest = WeightsManifest {
-            format: "wg-weights-manifest".to_string(),
-            version: 1,
-            endianness: "little".to_string(),
-            tensors: BTreeMap::new(),
-        };
-
-        // Should succeed because scalar init doesn't require weights manifest entry
-        assert!(validate_weights(&g, &manifest).is_ok());
     }
 }

@@ -6,8 +6,6 @@ rust-version = "1.97"
 license = "Apache-2.0"
 description = "Simple DSL for WebNN graphs"
 repository = "https://github.com/rustnn/webnn-graph"
-# The ResNet example weights are 8 MiB; crates.io caps a package at 10 MiB.
-exclude = ["/examples/resnet_head.weights"]
 
 [lib]
 name = "webnn_graph"
@@ -20,9 +18,10 @@ required-features = ["cli"]
 
 [features]
 default = ["cli"]
-cli = ["dep:clap"]
+cli = ["dep:clap", "dep:tempfile"]
 
 [dependencies]
+tempfile = { version = "3.8", optional = true }
 anyhow = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

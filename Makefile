@@ -48,7 +48,8 @@ clean:
 run: validate
 
 validate:
-	cargo run $(CARGO_FLAGS) --bin webnn-graph -- validate examples/resnet_head.webnn --weights-manifest examples/resnet_head.manifest.json
+	cargo run $(CARGO_FLAGS) --example resnet_weights
+	cargo run $(CARGO_FLAGS) --bin webnn-graph -- validate examples/resnet_head.webnn --weights examples/resnet_head.safetensors
 
 emit-js:
 	cargo run $(CARGO_FLAGS) --bin webnn-graph -- emit-js examples/resnet_head.webnn
